@@ -1,0 +1,62 @@
+[workspace]
+resolver = "3"
+members = ["crates/yoake", "crates/yoake_core", "crates/yoake_macos"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "MIT"
+repository = "https://github.com/seijikohara/yoake"
+publish = false
+
+[workspace.dependencies]
+yoake_core = { path = "crates/yoake_core" }
+yoake_macos = { path = "crates/yoake_macos" }
+
+# `gpui` and `gpui_platform` share types. Upgrade both crates together.
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+
+anyhow = "1"
+block2 = "0.6"
+env_logger = "0.11"
+futures-channel = "0.3"
+global-hotkey = "0.11"
+image = { version = "0.25", default-features = false }
+jiff = { version = "1", features = ["serde"] }
+libc = "0.2"
+log = "0.4"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-io-kit = "0.3"
+objc2-service-management = "0.3"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+unicode-segmentation = "1"
+
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+borrow_as_ptr = "warn"
+dbg_macro = "warn"
+missing_errors_doc = "warn"
+ptr_as_ptr = "warn"
+ptr_cast_constness = "warn"
+ref_as_ptr = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
