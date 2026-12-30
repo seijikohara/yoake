@@ -82,7 +82,7 @@ Apple has not notarized Yoake, so macOS blocks the first start.
 Notarization needs a paid Apple Developer account, which this project does not have.
 Approve the app only if you trust this repository:
 
-1. Open **Yoake**, and close the warning.
+1. Open **Yoake**. In the warning, select **Done**, not **Move to Trash**.
 2. Open **System Settings**, and select **Privacy & Security**.
 3. Scroll down to **Security**, and select **Open Anyway** next to the message about Yoake. The button disappears about one hour after step 1.
 4. Enter your login password.
