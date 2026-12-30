@@ -1,0 +1,25 @@
+//! The rules that decide whether a Mac stays awake.
+//!
+//! The crate does not call macOS. The app passes an [`Observation`] of the Mac to
+//! a [`Keeper`], so the tests control the time and all other conditions.
+
+#![forbid(unsafe_code)]
+
+mod battery;
+mod explanation;
+mod format;
+mod keeper;
+mod process;
+mod request;
+mod rule;
+mod session;
+mod words;
+
+pub use battery::{BatteryGuard, Objection, Power, PowerSource};
+pub use explanation::{Assertion, AssertionKind, Explanation, explain};
+pub use format::{clock, duration, short_duration};
+pub use keeper::{EndReason, Event, Keeper, Observation, Record, State};
+pub use process::{App, Process, ProcessId, RunningApp, suggestions};
+pub use request::{Request, RequestError, StartRequest, UntilRequest};
+pub use rule::{Condition, Days, Rule, Schedule};
+pub use session::{Afterwards, Screen, Session, Until};

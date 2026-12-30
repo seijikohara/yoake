@@ -1,0 +1,17 @@
+[package]
+name = "yoake_core"
+description = "The rules that decide whether a Mac stays awake"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff.workspace = true
+serde.workspace = true
+thiserror.workspace = true

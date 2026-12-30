@@ -1,0 +1,412 @@
+# Use Yoake
+
+This guide is for people who installed Yoake.
+For the installation, read the [README](../README.md#install).
+
+- [Open the panel](#open-the-panel)
+- [Find out what keeps the Mac awake](#find-out-what-keeps-the-mac-awake)
+- [Keep the Mac awake](#keep-the-mac-awake)
+- [Add a rule](#add-a-rule)
+- [Protect the battery](#protect-the-battery)
+- [Read the history](#read-the-history)
+- [Change the settings](#change-the-settings)
+- [Control Yoake from a script](#control-yoake-from-a-script)
+- [Solve a problem](#solve-a-problem)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+
+## Open the panel
+
+Yoake has an icon in the menu bar: a sun at the horizon.
+The sun is filled while Yoake keeps the Mac awake.
+A warning triangle replaces the sun while [macOS rejects the request](#messages) to stay awake.
+Next to the icon, you see the remaining hours and minutes of a session with a planned end, such as `1:05`.
+
+| Goal | Action |
+| --- | --- |
+| Open or close the panel | Click the icon |
+| Close the panel | Press <kbd>Esc</kbd>, or click outside the panel |
+| Open the menu | Click the icon with the right button, or hold <kbd>⌃</kbd> and click it |
+
+The menu contains the commands **Start or Stop**, **Settings…**, and **Quit Yoake**.
+**Start or Stop** has the same effect as the [shortcut](#general).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/panel-night-dark.png">
+  <img src="images/panel-night-light.png" alt="The panel with a night sky and the title “This Mac can sleep”. The list at the lower end shows that Safari plays a video and that Time Machine makes a backup." width="340">
+</picture>
+
+The sky at the top of the panel shows the state:
+
+| Title | Meaning |
+| --- | --- |
+| **Awake until …** | A session keeps the Mac awake. The line below shows the remaining or the elapsed time, and whether the Mac sleeps after the session. |
+| **A rule keeps this Mac awake** | The condition of a rule is true. The line below names the rule. |
+| **This Mac can still sleep** | A session or a rule needs the Mac, but macOS rejected the request to stay awake. Click **Try again**. Yoake also repeats the request every minute. |
+| **This Mac can sleep** | Yoake does not keep the Mac awake. The line below explains what happens next. |
+| **The work is done** | The session ended, and the Mac sleeps in a few seconds. To cancel the sleep, click **Stay awake**. |
+
+If macOS rejects only a change of **Keep the displays on**, the Mac stays awake with the earlier setting.
+The line below the title then shows **macOS rejected the change for the displays**, and you can click **Try again**.
+
+While Yoake does not keep the Mac awake, the line below the title shows the first of these facts that applies:
+
+1. Rules wait, because a setting [protects the battery](#protect-the-battery).
+2. Other programs still keep the Mac awake.
+3. The Mac sleeps after a time without input. The time comes from the System Settings.
+
+## Find out what keeps the Mac awake
+
+Every program can ask macOS to stay awake. A Mac then does not sleep, also if nobody uses it.
+Yoake lists these programs at the lower end of the panel.
+
+The title of the list is **Keeping this Mac awake**, or **Also keeping this Mac awake** while Yoake itself keeps the Mac awake.
+Without such a program, the panel has no list.
+
+Each entry has the name of the program and a reason in plain words.
+The name can belong to a part of macOS, such as `backupd`.
+**The displays stay on** means that the program also prevents the displays from turning off.
+
+This table contains frequent reasons and what you can do:
+
+| Reason | Action |
+| --- | --- |
+| **A command in a terminal asked for it**, or **A command keeps the Mac awake until … ends** | End the command `caffeinate`, or wait for the other command |
+| **Sound plays or records**, or **Sound plays or records for …** | Stop the sound in the named app |
+| **A video plays**, or **A web page is active** | Pause the video, or close the page |
+| **A meeting or a call is in progress** | Leave the meeting |
+| **A download is in progress** | Wait for the end, or pause the download |
+| **Time Machine makes a backup** | Wait for the end |
+| **macOS downloads or installs an update** | Wait for the end |
+| **Docker runs containers** | Stop the containers |
+| **The program gave no reason** | Quit the program if you do not need it |
+
+For an unknown request, the reason is the text of the program itself.
+
+Yoake leaves out requests that belong to the normal work of macOS. For example, a Mac stays awake while a display is on.
+Yoake cannot end the request of another program. The panel updates the list every 2 seconds while it is open.
+
+## Keep the Mac awake
+
+A session keeps the Mac awake until its end. Only one session exists at a time.
+If you start another session, it replaces the first one.
+
+### Select an end
+
+| End | Action |
+| --- | --- |
+| After some time | Below **Keep awake for**, click **15 min**, **30 min**, **1 hour**, **2 hours**, or **5 hours** |
+| When you stop it | Below **Keep awake for**, click **No end** |
+| At a time of the day | Next to **Until**, set the time with **−** and **+**, and click **Start** |
+| When a command ends | Below **Until this ends**, click the command |
+| When an app quits | Below **Until this ends**, click **An app quits**, and click the app |
+| When the processors have little work | Below **Until this ends**, click **This Mac has little work** |
+
+A click on **−** or **+** changes the time by 15 minutes. With <kbd>⇧</kbd>, it changes the time by one hour.
+A time that has passed today belongs to the next day.
+A session with a length keeps this length if the clock of the Mac changes. A session until a time of the day follows the clock.
+
+### Wait for a command
+
+The panel lists the commands that a shell in a terminal runs now. The newest command is the first.
+Each line shows the command, its folder, and the time since its start.
+Click the command, and the session continues until the command ends. The result of the command does not matter.
+
+The list does not contain these programs:
+
+- Programs that run until you quit them, such as editors, pagers, `tmux`, and `top`
+- Commands that you started with `sudo` or with another account
+- A connection with `ssh`, unless you passed a command to it
+
+Yoake checks every 3 seconds whether the command still runs.
+
+> [!WARNING]
+> Yoake shows up to three words of a command and leaves out options and probable passwords.
+> It cannot recognize a short secret that you pass as a normal argument.
+> The panel, the history, and the output of `pmset -g assertions` then show the secret.
+
+### Wait for an app or for little work
+
+The list of apps contains the running apps with an icon in the Dock.
+The session continues if the app hides its icon later, until the app quits.
+
+**This Mac has little work** ends the session after the load of all processors was below 10% for 10 minutes.
+A higher load or a sleep of the Mac starts the 10 minutes again.
+Yoake does not measure downloads, copies, or the work of the graphics processor.
+
+### Change or stop the session
+
+| Goal | Action |
+| --- | --- |
+| End the session now | Click **Stop** |
+| Add time to a session with a planned end | Click **Add 30 min** |
+| Prevent the displays from turning off | Turn on **Keep the displays on** |
+| Let the Mac sleep after the session | Turn on **Sleep when the session ends** |
+
+The two switches change the current session and all later sessions that you start in the panel or with the shortcut.
+**Stop** also stops each active rule. Such a rule starts again when its condition becomes true the next time.
+To start it immediately, turn the rule off and on in the settings.
+
+A session also ends when you quit Yoake. It does not continue after the next start.
+
+### Let the Mac sleep after the work
+
+With **Sleep when the session ends**, a message appears at the end: **The work is done. This Mac sleeps in 15 s**.
+To cancel the sleep, click **Stay awake** in the message or in the panel.
+A click on the text of the message closes only the message, and the Mac still sleeps.
+Another message does not replace the announcement. It waits until you click **Stay awake** or close the announcement.
+If several messages wait, only the last one appears.
+
+The Mac does not sleep immediately if you click **Stop**, or if the protection of the battery ends the session.
+
+> [!WARNING]
+> The Mac then sleeps although a rule or another program needs it.
+> Turn the switch off if other work must continue after the session.
+
+If the planned end passes while the Mac sleeps, for example with a closed lid, the session ends when the Mac wakes.
+If the end is then more than 60 seconds ago, the Mac stays awake, also with **Sleep when the session ends**.
+The same applies to a command that ended while the Mac slept.
+If you close the lid during the 15 seconds, Yoake cancels its own sleep when you open the Mac later.
+
+## Add a rule
+
+A rule keeps the Mac awake while its condition is true, without a click.
+
+1. Click **Rules** in the panel. The settings open.
+2. Click **Add rule**.
+3. Select a condition, and enter its details.
+4. To prevent the displays from turning off, turn on **Keep the displays on**.
+5. Click **Save rule**. The rule works immediately.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-rules-dark.png">
+  <img src="images/settings-rules-light.png" alt="The page Rules with three rules. Each line has a switch, the condition, a pencil, and a trash can." width="560">
+</picture>
+
+| Condition | Details | The Mac stays awake |
+| --- | --- | --- |
+| **An app runs** | Select a running app with an icon in the Dock. If the app is not in the list, open it. | While the app runs, also in the background |
+| **A command runs** | Enter the name of the program, such as `ffmpeg` | While a program with this name runs with your account, also outside a terminal |
+| **Days and times** | Select the days, a start, and an end | On these days between both times. If the end is before the start, the period ends on the next day. If both times are equal, it has 24 hours. |
+| **External display** | None | While at least one external display is connected |
+| **Power adapter** | None | While the Mac uses a power adapter |
+| **Busy processors** | Select 10%, 25%, 50%, or 75% | While the load of all processors has at least this value. The rule ends after the load was lower for 60 seconds. |
+
+The name of a command must be exact, with the same capital letters. Enter it without a path and without arguments.
+For a tool that runs in Java, enter `java`.
+
+Below an active rule, you see **Active now**.
+**The condition is true, but the rule has no effect now** means that a [limit of the battery](#protect-the-battery) applies or that macOS rejected the request to stay awake.
+Several rules can be active at the same time. The Mac stays awake until the last one ends.
+
+| Goal | Action |
+| --- | --- |
+| Turn a rule off or on | Click its switch |
+| Change a rule | Click the pencil, change the details, and click **Save** |
+| Discard the changes | Click **Cancel**, or press <kbd>Esc</kbd> |
+| Remove a rule | Click the trash can. Yoake does not ask, and you cannot restore the rule. |
+
+Some rules react with a delay:
+
+| Condition | Delay |
+| --- | --- |
+| **An app runs** | None in most cases. Up to one minute if macOS does not report the start or the end of the app. |
+| **A command runs** | Up to 10 seconds. A rule can miss a shorter command. |
+| **Busy processors** | Up to 10 seconds at the start. The end has a delay of 60 to 70 seconds, so a short pause of the work does not end the rule. |
+| **Days and times** | Up to one minute |
+
+## Protect the battery
+
+Click **Settings** in the panel, and select **Battery**.
+The page shows the charge of the battery. The mark on the scale is the lowest charge.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-battery-dark.png">
+  <img src="images/settings-battery-light.png" alt="The page Battery with a charge of 86%, a mark at 20%, and three settings" width="560">
+</picture>
+
+| Setting | Values | Effect |
+| --- | --- | --- |
+| **Lowest charge** | Off, 10%, **20%**, 30%, 50% | Without a power adapter, the Mac can sleep below this charge |
+| **Allow sleep in the low power mode** | On, **Off** | The Mac can sleep while the low power mode is on, also with a power adapter |
+| **Stay awake only with a power adapter** | On, **Off** | The Mac can sleep while it uses the battery |
+
+Bold values are the defaults.
+
+When one of these limits applies, a message explains the reason. Yoake then does the following:
+
+- The current session ends. It does not start again.
+- The rules wait. They work again when the limit no longer applies.
+
+You can still start a session while a limit applies. Yoake does not end this session because of the same limit.
+Another limit still ends the session. For example, a session that you start without a power adapter ends below the lowest charge.
+A limit that no longer applies can also end the session when it applies again.
+The page **Battery** then shows that your session keeps the Mac awake.
+
+## Read the history
+
+Click **Settings** in the panel, and select **History**.
+The page lists the last 100 sessions with their end, their length, and their start.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-history-dark.png">
+  <img src="images/settings-history-light.png" alt="The page History with a total of 6 hours and 21 minutes and four sessions" width="560">
+</picture>
+
+| Result | Meaning |
+| --- | --- |
+| **Completed** | The session reached its end |
+| **Completed, then sleep** | The session reached its end, and Yoake announced the sleep of the Mac |
+| **Stopped** | You stopped the session |
+| **Replaced by another session** | You started another session |
+| **Ended to protect the battery** | A [limit of the battery](#protect-the-battery) ended the session |
+
+The total is the length of the listed sessions in the last 7 days.
+It does not contain the current session or the time in which a rule kept the Mac awake.
+
+To delete all sessions, click **Clear history** and confirm the question. You cannot restore them.
+The history exists only on your Mac.
+
+## Change the settings
+
+To open the settings, click **Settings** in the panel, or press <kbd>⌘,</kbd> while the panel is open.
+Yoake saves each change immediately. The window has four pages: **General**, **Rules**, **Battery**, and **History**.
+
+After a change to an older version, Yoake can find a setting that it does not know.
+It then uses the default of this setting, and it leaves out unknown rules. All other settings stay the same.
+
+### General
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/settings-general-dark.png">
+  <img src="images/settings-general-light.png" alt="The page General with the start at login, the remaining time in the menu bar, the shortcut, and the length of the session" width="560">
+</picture>
+
+| Setting | Values | Effect |
+| --- | --- | --- |
+| **Start at login** | On, **Off** | macOS starts Yoake when you log in |
+| **Show the remaining time in the menu bar** | **On**, Off | The time of a session with a planned end appears next to the icon |
+| **Shortcut to start or stop** | **None**, or your keys | The shortcut works in every app. It stops the session and the active rules, or it starts a session if Yoake does not keep the Mac awake. |
+| **Length of the session** | 15 min, 30 min, **1 hour**, 2 hours, 5 hours, No end | The session that the shortcut and the command **Start or Stop** start |
+
+Bold values are the defaults.
+The page also shows the version of Yoake. **Yoake on GitHub** opens the website of the project.
+
+To set the shortcut:
+
+1. Click the field next to **Shortcut to start or stop**. The field shows **Press the keys**.
+2. Press the new keys. A shortcut needs <kbd>⌘</kbd>, <kbd>⌃</kbd>, or <kbd>⌥</kbd>. A function key works alone.
+
+<kbd>⌫</kbd> removes the shortcut, and <kbd>Esc</kbd> cancels the change.
+
+While **Start at login** is on, the System Settings list Yoake in the login items.
+If you remove it there, the setting changes to **Off**.
+macOS asks for a new [approval](../README.md#approve-the-app) after each update.
+Start the app once after an update and approve it, so that it can start at the next login.
+
+Yoake follows the light or dark appearance of macOS.
+
+## Control Yoake from a script
+
+Scripts and other apps control Yoake with addresses. macOS starts Yoake if it does not run.
+The option `-g` of `open` keeps the current app in front:
+
+```sh
+open -g "yoake://start?for=90m"
+```
+
+| Address | Effect |
+| --- | --- |
+| `yoake://start` | Starts a session without an end |
+| `yoake://start?for=1h30m` | Starts a session for this time. The units are `h`, `m`, and `s`, in this order. The longest time is 365 days. |
+| `yoake://start?until=23:30` | Starts a session until a clock shows this time. The clock has 24 hours. |
+| `yoake://start?pid=4242` | Starts a session until the process with this number ends |
+| `yoake://start?app=com.apple.dt.Xcode` | Starts a session until the app with this bundle identifier quits |
+| `yoake://start?quiet=10m` | Starts a session until the processors had little work for this time, in whole minutes |
+| `yoake://stop` | Stops the session and the active rules |
+
+An address has at most one end. You can add these options to a start:
+
+| Option | Effect | Without the option |
+| --- | --- | --- |
+| `screen=on` | The displays stay on | The switch **Keep the displays on** decides |
+| `then=sleep` | The Mac sleeps after the session | The Mac does not sleep immediately. The switch **Sleep when the session ends** has no effect. |
+
+Separate the options with `&`, and put the address in quotation marks.
+For example, this line at the start of a script keeps the Mac awake until the script ends, and then lets the Mac sleep:
+
+```sh
+open -g "yoake://start?pid=$$&then=sleep"
+```
+
+## Solve a problem
+
+| Problem | Cause and solution |
+| --- | --- |
+| The Mac sleeps during a session | You closed the lid, you selected **Sleep** in the Apple menu, or the battery is empty. Yoake prevents only the sleep after a time without input. |
+| The displays turn off during a session | Turn on **Keep the displays on** in the panel. A rule has its own switch. |
+| The Mac does not sleep after a session | Another program keeps it awake. [Read the list](#find-out-what-keeps-the-mac-awake) in the panel. |
+| A command is not in the panel | The command runs with `sudo`, outside a terminal, or it is an [endless program](#wait-for-a-command). Select **This Mac has little work** instead. |
+| **This Mac has little work** ends the session too early | The work needs less than 10% of all processors. Select the command, the app, or a time instead. |
+| A rule does not work | Open the panel. If it shows **Rules wait**, a [limit of the battery](#protect-the-battery) applies. If it shows **This Mac can still sleep**, click **Try again**. Otherwise, compare the name of the command, and make sure that you did not stop the rule. |
+| The icon is not in the menu bar | The menu bar has too little space. Close another app, or open Yoake again to see the panel or the settings. |
+
+### Messages
+
+A message appears at the lower edge of the display. To close it, click it.
+
+| Message | Cause and solution |
+| --- | --- |
+| **Yoake is ready. Click the sun in the menu bar** | This message appears only after the first start |
+| The reason for the end, such as **cargo build ended** or **Your session ended at 23:30**, and **This Mac can sleep again** | The session reached its end. No action is necessary. |
+| The reason for the end, and **A rule still keeps this Mac awake: …** | The session reached its end, but the named rule is active. To let the Mac sleep, click **Stop** in the panel. |
+| **macOS rejected the request to stay awake (error …). Click the icon of Yoake in the menu bar, and click Try again** | The Mac can sleep although a session or a rule needs it, or the displays do not follow a change. The panel shows which one applies. If **Try again** does not help, restart the Mac. |
+| **This Mac does not sleep, because macOS rejected the request (error …). Select Sleep in the Apple menu** | The session ended, but Yoake could not let the Mac sleep. Select **Sleep** in the Apple menu. |
+| **This Mac can sleep again, because the charge is below 20%** | A limit of the battery applies. Connect the power adapter, or change **Lowest charge**. |
+| **This Mac can sleep again, because the low power mode is on** | Turn off the low power mode, or turn off **Allow sleep in the low power mode** |
+| **This Mac can sleep again, because the power adapter is not connected** | Connect the power adapter, or turn off **Stay awake only with a power adapter** |
+| **Another app uses the shortcut …. Set another one in the settings** | Yoake cannot use this shortcut. [Set another one](#general), or remove it in the other app and start Yoake again. |
+
+The page **General** shows these texts below **Start at login**:
+
+| Text | Cause and solution |
+| --- | --- |
+| **macOS blocks the start. Turn this on, and allow Yoake in the System Settings.** | You turned off the login item in the System Settings. Turn on the switch. The System Settings open, and you can allow Yoake there. |
+| **The login item did not change. Try again, or add Yoake to the login items in the System Settings. macOS reports: …** | macOS rejected the change. The end of the text contains the reason of macOS. The login items are in **System Settings** > **General** > **Login Items & Extensions**. |
+
+A wrong [address](#control-yoake-from-a-script) shows one of these messages. Yoake then changes nothing.
+The table contains the first sentence of each message:
+
+| Message | Solution |
+| --- | --- |
+| **Yoake does not know the command …** | Use `yoake://start` or `yoake://stop` |
+| **The option … is not possible here** | Use only the options in the tables. `yoake://stop` has no options. |
+| **The value … of the option … is not valid** | Correct the format of the value. The message contains an example. |
+| **The option … appears more than once** | Remove the repeated option |
+| **A session has only one end** | Use only one of `for`, `until`, `pid`, `app`, and `quiet` |
+| **You have no process with the number …** | The process has ended, or it belongs to another account. Use the number of a running process of your account. |
+| **The app … does not run** | Open the app first |
+| **The time … does not exist** | Use another time |
+
+If the solution does not help, [open an issue](https://github.com/seijikohara/yoake/issues).
+
+## Keyboard shortcuts
+
+The shortcut to start or stop a session works in every app. You [set it](#general) in the settings.
+The other shortcuts work in the panel and in the settings:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>Tab</kbd> <kbd>⇧Tab</kbd> | Select the next or the previous control |
+| <kbd>Return</kbd> <kbd>Space</kbd> | Click the selected control |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Change the selected time by 15 minutes, or by one hour with <kbd>⇧</kbd> |
+| <kbd>⌘,</kbd> | Show the settings |
+| <kbd>⌘W</kbd> <kbd>Esc</kbd> | Close the panel or the window. While you edit a rule, <kbd>Esc</kbd> discards the changes. |
+| <kbd>⌘Q</kbd> | Quit Yoake. The current session ends. |
+
+These shortcuts work in the settings:
+
+| Keys | Action |
+| --- | --- |
+| <kbd>Return</kbd> | Save the rule while the cursor is in the name of the command |
+| <kbd>⌘M</kbd> | Move the window to the Dock |
+| <kbd>⌘H</kbd> <kbd>⌥⌘H</kbd> | Hide Yoake, or hide all other apps |
