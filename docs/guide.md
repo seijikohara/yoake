@@ -101,14 +101,25 @@ A session keeps the Mac awake until its end. Only one session exists at a time, 
 | --- | --- |
 | After some time | Below **Keep awake for**, click **15 min**, **30 min**, **1 hour**, **2 hours**, or **5 hours**. |
 | When you stop the session | Below **Keep awake for**, click **No end**. |
-| At a time of the day | Next to **Until**, set the time with **−** and **+**, and click **Start**. |
+| At a time of the day | Next to **Until**, [set the time](#set-a-time), and click **Start**. |
 | When a command ends | Below **Until this ends**, click the command. |
 | When an app quits | Below **Until this ends**, click **An app quits**, and click the app. |
 | When the Mac has little work | Below **Until this ends**, click **This Mac has little work**. |
 
-- **Steps of the time:** A click on **−** or **+** changes the time by 15 minutes. With <kbd>⇧</kbd>, a click changes the time by one hour.
 - **Next day:** A time that has passed today belongs to the next day.
 - **Change of the clock:** A session with a length keeps its length if the clock of the Mac changes. A session until a time of the day follows the clock.
+
+### Set a time
+
+The panel and the rules use the same field for a time of the day:
+
+| Goal | Action |
+| --- | --- |
+| Change the time by 15 minutes | Click **−** or **+**. |
+| Change the time by one hour | Hold <kbd>⇧</kbd>, and click **−** or **+**. |
+| Enter an exact time | Click the hour or the minute, and type the digits. |
+
+The field accepts only times from 00:00 to 23:59. The [keyboard shortcuts](#keyboard-shortcuts) also change the time.
 
 ### Wait for a command
 
@@ -252,7 +263,7 @@ A rule keeps the Mac awake while its condition is true, without a click.
 | --- | --- | --- |
 | **An app runs** | Select a running app. If the app is not in the list, open the app. | While the app runs, also in the background |
 | **A command runs** | Enter the [name of the program](#enter-the-name-of-a-command), such as `ffmpeg`. | While a program with the name runs with your account, also outside a terminal |
-| **Days and times** | Select the days, a start, and an end. | On the selected days between both times |
+| **Days and times** | Select the days, and [set the time](#set-a-time) of the start and of the end. | On the selected days between both times |
 | **External display** | None | While at least one external display is connected |
 | **Power adapter** | None | While the Mac uses a power adapter |
 | **Busy processors** | Select 10%, 25%, 50%, or 75%. | While the load of all processors has at least the selected value. The rule ends after the load was lower for 60 seconds. |
@@ -367,7 +378,12 @@ The total above the list is the time in which a listed session or a listed rule 
 - **Sleep during a rule:** The entry ends at the start of the sleep. The list omits an entry of less than one minute before a sleep, because a closed Mac can work for short times.
 - **Many sleeps:** For a session with more than 20 sleeps, the total also excludes the shortest times between the sleeps.
 
-To delete all entries, click **Clear history**, and confirm the question. The history exists only on your Mac.
+To delete all entries:
+
+1. Click **Clear history**. The window asks **Clear the history?**
+2. Click **Clear history** in the question. To keep the entries, click **Cancel**, or press <kbd>Esc</kbd> or <kbd>Return</kbd>.
+
+The history exists only on your Mac.
 
 > [!CAUTION]
 > You cannot restore a deleted history.
@@ -525,7 +541,10 @@ The following shortcuts work in the panel and in the settings:
 | --- | --- |
 | <kbd>Tab</kbd> <kbd>⇧Tab</kbd> | Select the next or the previous control. |
 | <kbd>Return</kbd> <kbd>Space</kbd> | Click the selected control. |
-| <kbd>↑</kbd> <kbd>↓</kbd> | Change the selected time by 15 minutes, or by one hour with <kbd>⇧</kbd>. |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Change the selected hour or the selected minute by one. |
+| <kbd>←</kbd> <kbd>→</kbd> | Select the hour or the minute of a time. |
+| <kbd>0</kbd> to <kbd>9</kbd> | Enter the selected hour or the selected minute. |
+| <kbd>⌫</kbd> | Set the selected hour or the selected minute to 00. |
 | <kbd>⌘,</kbd> | Show the settings. |
 | <kbd>⌘W</kbd> <kbd>Esc</kbd> | Close the panel or the window. While you edit a rule, <kbd>Esc</kbd> discards the changes. |
 | <kbd>⌘Q</kbd> | Quit Yoake. The current session ends, and you can [continue the session](#continue-the-last-session) after the next start. |
@@ -534,6 +553,9 @@ The following shortcuts work only in the settings:
 
 | Keys | Action |
 | --- | --- |
+| <kbd>←</kbd> <kbd>→</kbd> | Go to another page, or to another day of a rule. <kbd>Space</kbd> selects the page or the day. |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Select another option, such as another condition of a rule. |
 | <kbd>Return</kbd> | Save the rule while the cursor is in the name of the command. |
+| <kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd> | Undo or repeat a change of the name of the command. |
 | <kbd>⌘M</kbd> | Move the window to the Dock. |
 | <kbd>⌘H</kbd> <kbd>⌥⌘H</kbd> | Hide Yoake, or hide all other apps. |

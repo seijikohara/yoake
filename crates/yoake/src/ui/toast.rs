@@ -2,25 +2,26 @@
 
 use std::{fmt::Display, time::Duration};
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, Context, Global, Render, SharedString, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowHandle, WindowKind, WindowOptions, div, point, prelude::*, px, size,
+    WindowBounds, WindowHandle, WindowKind, WindowOptions, component::ActiveTheme as _, div, point,
+    prelude::*, px, size,
 };
 use jiff::{SignedDuration, Timestamp};
 use yoake_macos::NativeWindow;
 
 use crate::{
     awake::{Awake, SLEEP_DELAY},
-    theme::ActiveTheme as _,
-    ui::components::{Button, floating},
+    theme::BODY,
+    ui::components::button,
     windows,
 };
 
-pub const SIZE: gpui::Size<gpui::Pixels> = size(px(560.), px(64.));
+pub const SIZE: gpui_kit::Size<gpui_kit::Pixels> = size(px(560.), px(64.));
 /// The number of lines that fit into the height.
 const MESSAGE_LINES: usize = 2;
 /// The distance to the lower edge of the display.
-const MARGIN: gpui::Pixels = px(110.);
+const MARGIN: gpui_kit::Pixels = px(110.);
 const DURATION: Duration = Duration::from_secs(4);
 /// The user needs more time to read an error.
 const ERROR_DURATION: Duration = Duration::from_secs(8);
@@ -56,6 +57,8 @@ impl Waiting {
 
 impl Global for Current {}
 
+/// A message in a window of its own. The library shows its notifications only
+/// inside a window, and a message of Yoake also appears without an open window.
 pub struct Toast {
     message: SharedString,
     /// Whether the message has a button that cancels the sleep.
@@ -195,13 +198,17 @@ impl Toast {
 
 impl Render for Toast {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let stay_awake = Button::new("cancel-sleep", "Stay awake").on_click(|_, window, cx| {
-            Awake::shared(cx).update(cx, Awake::cancel_sleep);
-            window.remove_window();
-        });
+        let stay_awake =
+            button("cancel-sleep", "Stay awake")
+                .outline()
+                .on_click(|_, window, cx| {
+                    Awake::shared(cx).update(cx, Awake::cancel_sleep);
+                    window.remove_window();
+                });
+        let theme = cx.theme();
         div()
             .id("toast")
-            .role(gpui::Role::Status)
+            .role(gpui_kit::Role::Status)
             .aria_label(self.message.clone())
             .size_full()
             .flex()
@@ -213,14 +220,20 @@ impl Render for Toast {
                 cx.defer(dismiss_sleep_countdown);
             })
             .child(
-                floating(cx.theme())
+                div()
+                    .bg(theme.popover)
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(theme.radius)
+                    .shadow_lg()
+                    .text_color(theme.popover_foreground)
                     .flex()
                     .items_center()
                     .gap_3()
                     .max_w(SIZE.width - px(32.))
                     .px_4()
                     .py_2()
-                    .text_size(px(13.))
+                    .text_size(BODY)
                     .child(
                         div()
                             .min_w_0()

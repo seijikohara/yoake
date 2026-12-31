@@ -1,19 +1,30 @@
 //! Stateless building blocks that several windows use.
 
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
-use gpui::{
-    AnyElement, AnyView, App, ClickEvent, Div, ElementId, FontWeight, Hsla, MouseButton, Pixels,
-    RenderImage, Role, SharedString, Size, Stateful, Svg, Toggled, Window, div, img, prelude::*,
-    px, relative, svg,
+use gpui_kit::{
+    AnyElement, AnyView, App, Div, ElementId, Entity, FontWeight, Hsla, Pixels, RenderImage, Role,
+    SharedString, Stateful, Window,
+    component::{
+        ActiveTheme as _, Icon, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle},
+        radio::{Radio, RadioGroup},
+        switch::Switch,
+        time_field::{TimeField, TimeFieldState},
+        tooltip::Tooltip,
+    },
+    div, img,
+    prelude::*,
+    px, relative,
 };
-use jiff::{ToSpan as _, civil::Time};
+use jiff::ToSpan as _;
 use yoake_core::Place;
 
 use crate::{
-    actions::{CloseWindow, FocusNextControl, FocusPreviousControl, Minimize, WINDOW_CONTEXT},
-    assets::Icon,
-    theme::{ActiveTheme as _, Theme, tabular_digits},
+    actions::{CloseWindow, Minimize, WINDOW_CONTEXT},
+    assets::IconName,
+    theme::{BODY, CAPTION, TITLE},
 };
 
 /// The version of the app. `script/bundle` passes the version of a published
@@ -26,23 +37,13 @@ pub const VERSION: &str = match option_env!("YOAKE_VERSION") {
 /// Identifies the build. `script/bundle` passes the value to the compiler.
 pub const BUILD: Option<&str> = option_env!("YOAKE_BUILD");
 
-/// The height of buttons.
-pub const CONTROL_HEIGHT: Pixels = px(26.);
-/// The size of the text in controls.
-pub const TEXT_SIZE: Pixels = px(12.5);
-/// The size of explanations.
-pub const NOTE_SIZE: Pixels = px(11.5);
+/// The height of a line with a switch.
+const SWITCH_LINE_HEIGHT: Pixels = px(26.);
 /// The largest width of a tooltip. A longer text has several lines, because the
 /// panel does not show anything outside its window.
 const TOOLTIP_WIDTH: Pixels = px(260.);
 /// The height of a line in a list.
 pub const ROW_HEIGHT: Pixels = px(32.);
-
-/// Prevents a button from passing the Space key to the key bindings of the
-/// window.
-const BUTTON_CONTEXT: &str = "Button";
-
-type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// Creates the root element of a window, with the commands and the text style
 /// that every window has.
@@ -50,15 +51,13 @@ type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// The commands work only if this element or an element inside it has the
 /// keyboard focus. Each window adds its own background and its own handler of
 /// [`CloseWindow`].
-pub fn window_root(theme: &Theme) -> Div {
+pub fn window_root(cx: &App) -> Div {
     div()
         .key_context(WINDOW_CONTEXT)
         .on_action(|_: &Minimize, window, _| window.minimize_window())
-        .on_action(|_: &FocusNextControl, window, cx| window.focus_next(cx))
-        .on_action(|_: &FocusPreviousControl, window, cx| window.focus_prev(cx))
         .size_full()
-        .text_color(theme.text)
-        .text_size(TEXT_SIZE)
+        .text_color(cx.theme().foreground)
+        .text_size(BODY)
         .line_height(relative(1.4))
 }
 
@@ -68,390 +67,205 @@ pub fn close_window(_: &CloseWindow, window: &mut Window, _: &mut App) {
 }
 
 /// Draws an icon in one color.
-pub fn icon(icon: Icon, color: Hsla) -> Svg {
-    svg()
-        .path(icon.path())
-        .size(px(16.))
-        .flex_none()
-        .text_color(color)
+pub fn icon(name: IconName, color: Hsla) -> Icon {
+    Icon::new(name).size_4().flex_none().text_color(color)
 }
 
-/// Creates the base of a control that reacts to clicks, Return, and Space.
-///
-/// Every control has a name for screen readers and a visible focus ring.
-pub fn control(
-    id: impl Into<ElementId>,
-    role: Role,
-    label: impl Into<SharedString>,
-    theme: &Theme,
-) -> Stateful<Div> {
-    let focus_ring = theme.focus_ring;
+/// Creates the text of a control. The buttons of the library have larger text.
+pub fn control_text(text: impl Into<SharedString>) -> Div {
+    div().text_size(BODY).child(text.into())
+}
+
+/// Creates a button with a text, for example at the end of a line.
+pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
     let label = label.into();
-    div()
-        .id(id)
-        // The tests find a control by its name.
-        .debug_selector(|| label.to_string())
-        .role(role)
-        .aria_label(label)
-        .key_context(BUTTON_CONTEXT)
-        .tab_index(0)
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .focus_visible(move |style| style.border_color(focus_ring))
-        // In the title bar, the event would also move the window.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    Button::new(id)
+        .small()
+        .accessibility_label(label.clone())
+        .child(control_text(label))
 }
 
-/// A button with an icon, a text, or both.
-#[derive(IntoElement)]
-pub struct Button {
-    id: ElementId,
-    label: SharedString,
-    hint: Option<SharedString>,
-    icon: Option<Icon>,
-    shows_label: bool,
-    toggled: Option<bool>,
-    is_primary: bool,
-    is_enabled: bool,
-    size: Pixels,
-    on_click: Option<ClickHandler>,
+/// Creates a button that shows only an icon. VoiceOver reads the label.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    label: impl Into<SharedString>,
+) -> Button {
+    Button::new(id)
+        .ghost()
+        .small()
+        .icon(Icon::new(name))
+        .accessibility_label(label)
 }
 
-impl Button {
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            hint: None,
-            icon: None,
-            shows_label: true,
-            toggled: None,
-            is_primary: false,
-            is_enabled: true,
-            size: CONTROL_HEIGHT,
-            on_click: None,
-        }
-    }
-
-    /// Creates a button that shows only an icon. A tooltip shows the label.
-    pub fn icon_only(id: impl Into<ElementId>, label: impl Into<SharedString>, icon: Icon) -> Self {
-        Self {
-            shows_label: false,
-            ..Self::new(id, label).icon(icon)
-        }
-    }
-
-    pub fn icon(mut self, icon: Icon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
-
-    /// Adds a shortcut to the tooltip.
-    pub fn hint(mut self, shortcut: impl Into<SharedString>) -> Self {
-        self.hint = Some(shortcut.into());
-        self
-    }
-
-    /// Turns the button into an on/off control.
-    pub fn toggled(mut self, toggled: bool) -> Self {
-        self.toggled = Some(toggled);
-        self
-    }
-
-    /// Marks the most important button of a window.
-    pub fn primary(mut self) -> Self {
-        self.is_primary = true;
-        self
-    }
-
-    pub fn enabled(mut self, is_enabled: bool) -> Self {
-        self.is_enabled = is_enabled;
-        self
-    }
-
-    pub fn size(mut self, size: Pixels) -> Self {
-        self.size = size;
-        self
-    }
-
-    pub fn on_click(
-        mut self,
-        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_click = Some(Box::new(handler));
-        self
-    }
+/// Creates a line that reacts to clicks, for example in a list. The caller adds
+/// the content, which contains [`row_text`].
+pub fn row(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id)
+        .ghost()
+        .accessibility_label(label)
+        .w_full()
+        .h(ROW_HEIGHT)
+        .px_2()
 }
 
-impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.theme();
-        let is_inverted = self.is_primary || self.toggled == Some(true);
-        let color = if is_inverted {
-            theme.on_accent
-        } else {
-            theme.text
-        };
-        let (accent, background, hover) = (theme.accent, theme.control, theme.control_hover);
-        let hint = match (self.shows_label, self.hint) {
-            (true, hint) => hint,
-            (false, None) => Some(self.label.clone()),
-            (false, Some(hint)) => Some(format!("{}  {hint}", self.label).into()),
-        };
-        control(self.id, Role::Button, self.label.clone(), theme)
-            .when_some(self.toggled, |this, toggled| {
-                this.aria_toggled(Toggled::from(toggled))
-            })
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .gap_1p5()
-            .h(self.size)
-            .min_w(self.size)
-            .when(self.shows_label, |this| this.px_2p5())
-            .rounded(px(6.))
-            .text_color(color)
-            .when(is_inverted, |this| this.bg(accent))
-            .when(!is_inverted && self.shows_label, |this| this.bg(background))
-            .when(self.is_enabled, |this| {
-                this.hover(move |style| {
-                    if is_inverted {
-                        style.opacity(0.9)
-                    } else {
-                        style.bg(hover)
-                    }
-                })
-            })
-            .when(!self.is_enabled, |this| this.tab_stop(false).opacity(0.35))
-            .when(self.is_enabled, |this| {
-                this.active(|style| style.opacity(0.7))
-                    .when_some(self.on_click, |this, handler| this.on_click(handler))
-            })
-            .when_some(self.icon, |this, name| this.child(icon(name, color)))
-            .when(self.shows_label, |this| this.child(self.label))
-            .when_some(hint, |this, hint| this.tooltip(tooltip(hint)))
-    }
+/// Creates the main text of a [`row`]. The text fills the space between the
+/// other elements.
+pub fn row_text(text: impl Into<SharedString>) -> Div {
+    control_text(text).flex_1().min_w_0().truncate()
 }
 
-/// Creates a row of options. Exactly one option is selected.
-pub fn radio_group<T: Copy + PartialEq + 'static>(
-    label: &'static str,
-    options: &[T],
-    selected: T,
-    option_label: fn(T) -> &'static str,
-    theme: &Theme,
-    on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
-) -> Stateful<Div> {
-    let (selection, hover) = (theme.panel, theme.hover);
+/// Gives a control a name for VoiceOver. Some controls of the library have no
+/// name of their own.
+fn named(label: &'static str, control: impl IntoElement) -> Stateful<Div> {
     div()
         .id(label)
-        .role(Role::RadioGroup)
+        .role(Role::Group)
         .aria_label(label)
-        .flex()
-        .flex_none()
-        .p(px(2.))
-        .rounded(px(7.))
-        .bg(theme.control)
-        .children(options.iter().map(|&option| {
-            let is_selected = option == selected;
-            let label = option_label(option);
-            let on_select = on_select.clone();
-            control(label, Role::RadioButton, label, theme)
-                .aria_toggled(Toggled::from(is_selected))
-                .flex()
-                .items_center()
-                .h(CONTROL_HEIGHT - px(4.))
-                .px_2()
-                .rounded(px(5.))
-                .text_color(if is_selected {
-                    theme.text
-                } else {
-                    theme.text_muted
-                })
-                .map(|this| {
-                    if is_selected {
-                        this.bg(selection)
-                    } else {
-                        this.hover(move |style| style.bg(hover))
-                    }
-                })
-                .on_click(move |_, window, cx| on_select(option, window, cx))
-                .child(label)
-        }))
+        .child(control)
 }
 
-/// Creates a switch with a text on its left side. A click on the text also
-/// changes the switch.
+/// Creates a group of options. Exactly one option is selected. `columns` is the
+/// number of options in a line.
+pub fn choice<T: Copy + PartialEq + 'static>(
+    label: &'static str,
+    options: &'static [(T, &'static str)],
+    selected: T,
+    columns: u16,
+    on_select: impl Fn(T, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let index = options.iter().position(|(value, _)| *value == selected);
+    let radios = options
+        .iter()
+        .map(|&(_, text)| Radio::new(text).small().label(text).text_size(BODY));
+    let group = RadioGroup::horizontal((ElementId::from(label), "options"))
+        .grid()
+        .grid_cols(columns)
+        .gap_x_4()
+        .gap_y_2()
+        .selected_index(index)
+        .children(radios)
+        .on_change(move |&index, window, cx| on_select(options[index].0, window, cx));
+    named(label, group).flex_none()
+}
+
+/// Creates a line and its switch. A click anywhere on the line changes the switch.
+/// The caller adds a text and the switch to the line.
+pub fn switch_line(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    is_on: bool,
+    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> (Stateful<Div>, Switch) {
+    let id = id.into();
+    let on_change = Rc::new(on_change);
+    let line = div()
+        .id((id.clone(), "line"))
+        .flex()
+        .items_center()
+        .gap_3()
+        .on_click({
+            let on_change = on_change.clone();
+            move |_, window, cx| on_change(!is_on, window, cx)
+        });
+    let switch = Switch::new(id)
+        .small()
+        .flex_none()
+        .checked(is_on)
+        .accessibility_label(label)
+        .on_change(move |&is_on, window, cx| {
+            // The line must not change the switch back.
+            cx.stop_propagation();
+            on_change(is_on, window, cx);
+        });
+    (line, switch)
+}
+
+/// Creates a line with a text on the left and a switch on the right.
 pub fn switch(
     label: &'static str,
     is_on: bool,
-    theme: &Theme,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    switch_control(label, label, is_on, theme, on_change)
-        // The text is in line with a text without a focus ring.
-        .mx(px(-1.))
-        .justify_between()
-        .child(label)
-        .child(track(is_on, theme))
+    let (line, switch) = switch_line(label, label, is_on, on_change);
+    line.min_h(SWITCH_LINE_HEIGHT)
+        .child(div().flex_1().child(label))
+        .child(switch)
 }
 
-/// Creates a control that acts as a switch. The caller adds the text and the
-/// [`track`].
-pub fn switch_control(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    is_on: bool,
-    theme: &Theme,
-    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> Stateful<Div> {
-    control(id, Role::Switch, label, theme)
-        .aria_toggled(Toggled::from(is_on))
-        .flex()
-        .items_center()
-        .gap_2()
-        .min_h(CONTROL_HEIGHT)
-        .rounded(px(6.))
-        .active(|style| style.opacity(0.7))
-        .on_click(move |_, window, cx| on_change(!is_on, window, cx))
-}
-
-/// Draws the state of a switch.
-pub fn track(is_on: bool, theme: &Theme) -> Div {
-    const TRACK: Size<Pixels> = gpui::size(px(30.), px(18.));
-    const KNOB: Pixels = px(14.);
-    let (track, knob) = if is_on {
-        (theme.accent, theme.on_accent)
-    } else {
-        (theme.control_hover, theme.text_muted)
-    };
-    div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .when(is_on, |this| this.justify_end())
-        .w(TRACK.width)
-        .h(TRACK.height)
-        .p(px(2.))
-        .rounded_full()
-        .bg(track)
-        .child(div().size(KNOB).rounded_full().bg(knob))
-}
-
-/// Creates a control that changes a time in steps of 15 minutes. The up and down
-/// keys also change the time. The Shift key makes the steps one hour long.
-pub fn time_stepper(
-    label: &'static str,
-    time: Time,
-    theme: &Theme,
-    on_change: impl Fn(Time, &mut Window, &mut App) + Clone + 'static,
-) -> Stateful<Div> {
+/// Creates a field for a time, between two buttons that move the time by 15
+/// minutes. With the Shift key, the buttons move the time by one hour.
+///
+/// The arrow keys change only the hour or the minute, and the field has no
+/// buttons. The app therefore adds the buttons for the pointer.
+pub fn time_field(label: &'static str, state: &Entity<TimeFieldState>) -> Stateful<Div> {
     const STEP: i64 = 15;
     const LONG_STEP: i64 = 60;
-    let step = |is_long: bool| if is_long { LONG_STEP } else { STEP };
     let button = |name: &str, symbol, direction: i64| {
-        let on_change = on_change.clone();
-        Button::icon_only(
-            SharedString::from(name.to_owned()),
-            format!("{label}: {name}"),
-            symbol,
-        )
-        .hint("15 min, or 1 h with ⇧")
-        .on_click(move |event, window, cx| {
-            let minutes = direction * step(event.modifiers().shift);
-            on_change(time.wrapping_add(minutes.minutes()), window, cx);
-        })
+        let state = state.clone();
+        let name = SharedString::from(format!("{label}: {name}"));
+        icon_button(name.clone(), symbol, name)
+            .tooltip("15 min, or 1 h with ⇧")
+            // The keyboard changes the time in the field.
+            .tab_stop(false)
+            .on_click(move |event, window, cx| {
+                let is_long = event.modifiers().shift;
+                let step = direction * if is_long { LONG_STEP } else { STEP };
+                state.update(cx, |state, cx| {
+                    let time = state.time().wrapping_add(step.minutes());
+                    state.set_time(time, window, cx);
+                });
+            })
     };
-    let (earlier, later) = (
-        button("earlier", Icon::Minus, -1),
-        button("later", Icon::Plus, 1),
-    );
-    let text = format!("{:02}:{:02}", time.hour(), time.minute());
-    div()
-        .id(label)
-        .role(Role::SpinButton)
-        .aria_label(label)
-        .aria_value(text.clone())
+    let field = div()
         .flex()
-        .flex_none()
         .items_center()
-        .rounded(px(6.))
-        .bg(theme.control)
-        .on_key_down(move |event, window, cx| {
-            let direction = match event.keystroke.key.as_str() {
-                "up" => 1,
-                "down" => -1,
-                _ => return,
-            };
-            cx.stop_propagation();
-            let minutes = direction * step(event.keystroke.modifiers.shift);
-            on_change(time.wrapping_add(minutes.minutes()), window, cx);
-        })
-        .child(earlier)
-        .child(
-            div()
-                .w(px(44.))
-                .text_center()
-                .font_features(tabular_digits())
-                .child(text),
-        )
-        .child(later)
+        .gap_0p5()
+        .child(button("earlier", IconName::Minus, -1))
+        .child(TimeField::new(state).small().text_size(BODY))
+        .child(button("later", IconName::Plus, 1));
+    named(label, field).flex_none()
 }
 
 /// Creates the title of a group of controls.
+///
+/// The titles of the library are part of a larger component, and VoiceOver does
+/// not announce them as headings.
 pub fn section_title(title: impl Into<SharedString>) -> Stateful<Div> {
     let title = title.into();
     div()
         .id(title.clone())
         .role(Role::Heading)
         .aria_label(title.clone())
-        .text_size(px(13.))
+        .text_size(BODY)
         .font_weight(FontWeight::SEMIBOLD)
         .child(title)
 }
 
-/// Creates a line that reacts to clicks, for example in a list.
-pub fn row(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    theme: &Theme,
-) -> Stateful<Div> {
-    let hover = theme.hover;
-    control(id, Role::Button, label, theme)
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .w_full()
-        .h(ROW_HEIGHT)
-        .px_2()
-        .rounded(px(6.))
-        .hover(move |style| style.bg(hover))
-        .active(|style| style.opacity(0.7))
-}
-
 /// Creates the surface of a group on a window.
-pub fn surface(theme: &Theme) -> Div {
+///
+/// The group box of the library puts a space around and between its elements.
+/// The lines of the app reach both edges, and a border separates them.
+pub fn surface(cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
-        .rounded(px(10.))
-        .bg(theme.raised)
+        .rounded(cx.theme().radius_lg)
+        .bg(cx.theme().group_box)
         .border_1()
-        .border_color(theme.border)
+        .border_color(cx.theme().border)
 }
 
 /// Creates a text with less importance.
-pub fn note(text: impl Into<SharedString>, theme: &Theme) -> Div {
+pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
     div()
-        .text_size(NOTE_SIZE)
-        .text_color(theme.text_muted)
+        .text_size(CAPTION)
+        .text_color(cx.theme().muted_foreground)
         .child(text.into())
 }
 
 /// Draws the icon of an app, or a symbol if the app has none.
-pub fn app_icon(image: Option<Arc<RenderImage>>, fallback: Icon, theme: &Theme) -> AnyElement {
+pub fn app_icon(image: Option<Arc<RenderImage>>, fallback: IconName, cx: &App) -> AnyElement {
     match image {
         Some(image) => img(image).size(px(20.)).flex_none().into_any_element(),
         None => div()
@@ -460,29 +274,19 @@ pub fn app_icon(image: Option<Arc<RenderImage>>, fallback: Icon, theme: &Theme) 
             .flex_none()
             .items_center()
             .justify_center()
-            .child(icon(fallback, theme.text_muted))
+            .child(icon(fallback, cx.theme().muted_foreground))
             .into_any_element(),
     }
 }
 
-/// Returns the content for the `tooltip` method of an element, which shows
-/// `text` next to the pointer.
+/// Returns the content for the `tooltip` method of an element. A long text has
+/// several lines, which the tooltip of a button does not support.
 pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
     let text = text.into();
-    move |_, cx| cx.new(|_| Tooltip(text.clone())).into()
-}
-
-/// A short explanation next to the pointer.
-struct Tooltip(SharedString);
-
-impl Render for Tooltip {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        floating(cx.theme())
-            .px_2()
-            .py_1()
+    move |window, cx| {
+        Tooltip::new(text.clone())
             .max_w(TOOLTIP_WIDTH)
-            .text_size(NOTE_SIZE)
-            .child(self.0.clone())
+            .build(window, cx)
     }
 }
 
@@ -491,14 +295,14 @@ impl Render for Tooltip {
 pub fn group_apps(
     rows: impl IntoIterator<Item = (Place, AnyElement)>,
     inset: Pixels,
-    theme: &Theme,
+    cx: &App,
 ) -> Vec<AnyElement> {
     let mut has_heading = false;
     let mut elements = Vec::new();
     for (place, row) in rows {
         if place == Place::MenuBar && !has_heading {
             has_heading = true;
-            let heading = note("Not in the Dock", theme).flex_none().pl(inset).py_1();
+            let heading = note("Not in the Dock", cx).flex_none().pl(inset).py_1();
             elements.push(heading.into_any_element());
         }
         elements.push(row);
@@ -506,19 +310,27 @@ pub fn group_apps(
     elements
 }
 
-/// Creates a surface that appears above other content.
-pub fn floating(theme: &Theme) -> Div {
-    div()
-        .bg(theme.floating)
-        .border_1()
-        .border_color(theme.border)
-        .rounded(px(7.))
-        .shadow(vec![gpui::BoxShadow {
-            color: theme.shadow,
-            offset: gpui::point(px(0.), px(4.)),
-            blur_radius: px(14.),
-            spread_radius: px(0.),
-            inset: false,
-        }])
-        .text_color(theme.text)
+/// Shows an explanation on a page without content.
+pub fn empty_page(
+    name: IconName,
+    title: &'static str,
+    explanation: &'static str,
+    cx: &App,
+) -> Empty {
+    let media = EmptyMedia::new().child(
+        Icon::new(name)
+            .size_8()
+            .text_color(cx.theme().muted_foreground),
+    );
+    let title = EmptyTitle::new()
+        .text_size(TITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title);
+    let explanation = EmptyDescription::new().text_size(BODY).child(explanation);
+    Empty::new().header(
+        EmptyHeader::new()
+            .media(media)
+            .title(title)
+            .description(explanation),
+    )
 }

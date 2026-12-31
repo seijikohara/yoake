@@ -1,8 +1,15 @@
 //! The controls below the sky.
 
-use gpui::{
-    AnyElement, App, Context, Div, Hsla, Pixels, Role, SharedString, Stateful, Toggled, div,
-    prelude::*, px,
+use gpui_kit::{
+    AnyElement, App, Context, Div, Hsla, Pixels, SharedString,
+    component::{
+        ActiveTheme as _, Icon, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        scroll::ScrollableElement as _,
+    },
+    div,
+    prelude::*,
+    px,
 };
 use jiff::{Timestamp, ToSpan as _, civil::Time};
 use yoake_core::{
@@ -11,15 +18,16 @@ use yoake_core::{
 
 use super::Panel;
 use crate::{
-    assets::Icon,
+    actions::{Quit, ShowSettings},
+    assets::IconName,
     awake::{Awake, describe, next_time},
     settings::{SESSION_LENGTHS, Settings},
     system::IconSource,
-    theme::{Theme, tabular_digits},
+    theme::tabular_digits,
     ui::{
         components::{
-            Button, ROW_HEIGHT, app_icon, control, group_apps, icon, note, row, section_title,
-            surface, switch, time_stepper, tooltip,
+            ROW_HEIGHT, app_icon, button, control_text, group_apps, icon, note, row, row_text,
+            section_title, surface, switch, time_field, tooltip,
         },
         preferences::{self, Tab},
     },
@@ -44,97 +52,91 @@ pub(super) fn first_end(now: Time) -> Time {
 
 impl Panel {
     /// The session that ended with the last run of the app.
-    pub(super) fn last_session(&self, theme: &Theme, cx: &Context<Self>) -> Option<Div> {
+    pub(super) fn last_session(&self, cx: &Context<Self>) -> Option<Div> {
         let awake = self.awake.read(cx);
         let session = awake.interrupted()?;
         let until = describe(&session.until);
         let time = match session.until {
             Until::Time(end) => {
                 let wait = end.duration_since(awake.observation().now.timestamp());
-                let wait = note(format!("in {}", duration(wait)), theme);
+                let wait = note(format!("in {}", duration(wait)), cx);
                 Some(wait.flex_none().font_features(tabular_digits()))
             }
             _ => None,
         };
         let awake = self.awake.clone();
-        let row = row("continue", format!("Continue: {until}"), theme)
+        let row = row("continue", format!("Continue: {until}"))
             .on_click(move |_, _, cx| awake.update(cx, Awake::continue_session))
-            .child(icon(Icon::History, theme.accent))
-            .child(div().flex_1().min_w_0().truncate().child(until))
+            .child(icon(IconName::RotateCcwClock, cx.theme().primary))
+            .child(row_text(until))
             .children(time);
-        Some(section("Continue the last session").child(surface(theme).p_1().child(row)))
+        Some(section("Continue the last session").child(surface(cx).p_1().child(row)))
     }
 
     /// The sessions with a fixed length.
-    pub(super) fn durations(&self, theme: &Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn durations(&self, cx: &Context<Self>) -> Div {
         let settings = cx.global::<Settings>();
         let shortcut = settings.shortcut().map(yoake_macos::Shortcut::label);
         let quick_minutes = settings.quick_minutes;
         let buttons = SESSION_LENGTHS.map(|(minutes, label)| {
             let shortcut = shortcut.clone().filter(|_| minutes == quick_minutes);
-            let (background, hover) = (theme.control, theme.control_hover);
             let awake = self.awake.clone();
-            control(label, Role::Button, label, theme)
-                .flex()
-                .items_center()
-                .justify_center()
+            let button = Button::new(label)
+                .outline()
+                .small()
+                .accessibility_label(label)
+                .w_full()
                 .h(ROW_HEIGHT)
-                .rounded(px(6.))
-                .bg(background)
-                .hover(move |style| style.bg(hover))
-                .active(|style| style.opacity(0.7))
+                // The shortcut needs the space of the padding.
+                .px_1()
                 .on_click(move |_, _, cx| {
                     awake.update(cx, |awake, cx| awake.start_for(minutes, cx));
                 })
-                .child(label)
-                .when_some(shortcut, |this, shortcut| {
-                    this.gap_1p5()
-                        .tooltip(tooltip("The shortcut starts this session in every app"))
-                        .child(note(shortcut, theme))
-                })
+                .child(control_text(label).flex_none());
+            let cell = div().id(SharedString::from(format!("length-{label}")));
+            match shortcut {
+                Some(shortcut) => cell
+                    .tooltip(tooltip("The shortcut starts this session in every app"))
+                    .child(button.child(note(shortcut, cx).min_w_0().truncate())),
+                None => cell.child(button),
+            }
         });
         section("Keep awake for").child(div().grid().grid_cols(COLUMNS).gap_2().children(buttons))
     }
 
     /// The session that ends at a time of the day.
-    pub(super) fn clock(&self, theme: &Theme, cx: &Context<Self>) -> Div {
-        let panel = cx.weak_entity();
-        let until = self.until;
+    pub(super) fn clock(&self, cx: &Context<Self>) -> Div {
+        let until = self.until.read(cx).time();
         let now = &self.awake.read(cx).observation().now;
         let wait = next_time(now, until).map(|end| {
             let wait = duration(end.duration_since(now.timestamp()));
-            note(format!("in {wait}"), theme).font_features(tabular_digits())
-        });
-        let stepper = time_stepper("Until", until, theme, move |time, _, cx| {
-            // The panel exists while the user clicks on it.
-            let _ = panel.update(cx, |this, cx| {
-                this.until = time;
-                cx.notify();
-            });
+            note(format!("in {wait}"), cx).font_features(tabular_digits())
         });
         let awake = self.awake.clone();
-        let start = Button::new("start-until", "Start").on_click(move |_, _, cx| {
-            awake.update(cx, |awake, cx| awake.start_until(until, cx));
-        });
+        let start = button("start-until", "Start")
+            .outline()
+            .on_click(move |_, _, cx| {
+                awake.update(cx, |awake, cx| awake.start_until(until, cx));
+            });
         div()
             .flex()
             .items_center()
             .gap_2()
             .child(section_title("Until"))
             .child(div().flex_1().children(wait))
-            .child(stepper)
+            .child(time_field("Until", &self.until))
             .child(start)
     }
 
     /// The sessions that end with the work.
-    pub(super) fn work(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn work(&self, cx: &mut Context<Self>) -> Div {
         let awake = self.awake.read(cx);
         let until = awake.session().map(|session| &session.until);
         let now = awake.observation().now.timestamp();
         let commands: Vec<_> = awake
             .suggestions()
             .into_iter()
-            .map(|process| self.command(process, until, now, theme))
+            .map(|process| self.command(process, until, now, cx))
             .collect();
         let quiet = Until::Quiet {
             minutes: QUIET_MINUTES,
@@ -146,13 +148,13 @@ impl Panel {
         };
 
         let hint = commands.is_empty().then(|| {
-            note("Start a command in a terminal, and it appears here.", theme)
+            note("Start a command in a terminal, and it appears here.", cx)
                 .px_2()
                 .py_1p5()
         });
         let panel = cx.weak_entity();
         let shows_apps = self.shows_apps;
-        let apps = work_row("An app quits", app.is_some(), Icon::Window, theme)
+        let apps = work_row("An app quits", app.is_some(), IconName::AppWindow, cx)
             .aria_expanded(shows_apps)
             .on_click(move |_, _, cx| {
                 // The panel exists while the user clicks on it.
@@ -161,29 +163,30 @@ impl Panel {
                     cx.notify();
                 });
             })
-            .children(app.map(|name| note(name, theme).max_w(px(120.)).truncate()))
+            .children(app.map(|name| note(name, cx).max_w(px(120.)).truncate()))
             .child(icon(
                 if shows_apps {
-                    Icon::ChevronDown
+                    IconName::ChevronDown
                 } else {
-                    Icon::ChevronRight
+                    IconName::ChevronRight
                 },
-                theme.text_muted,
+                cx.theme().muted_foreground,
             ));
-        let quiet_row = work_row("This Mac has little work", is_quiet, Icon::Gauge, theme)
-            .tooltip(tooltip(format!(
-                "For {QUIET_MINUTES} min: {}",
-                Load::quiet_limits()
-            )))
+        let quiet_row = work_row("This Mac has little work", is_quiet, IconName::Gauge, cx)
             .on_click(self.start(quiet, is_quiet))
-            .child(note(format!("for {QUIET_MINUTES} min"), theme));
+            .child(note(format!("for {QUIET_MINUTES} min"), cx));
+        let quiet_limits = format!("For {QUIET_MINUTES} min: {}", Load::quiet_limits());
+        let quiet_row = div()
+            .id("quiet")
+            .tooltip(tooltip(quiet_limits))
+            .child(quiet_row);
         section("Until this ends").child(
-            surface(theme)
+            surface(cx)
                 .p_1()
                 .children(hint)
                 .child(list("commands", commands))
                 .child(apps)
-                .when(shows_apps, |this| this.child(self.apps(theme, cx)))
+                .when(shows_apps, |this| this.child(self.apps(cx)))
                 .child(quiet_row),
         )
     }
@@ -193,18 +196,18 @@ impl Panel {
         process: &Process,
         until: Option<&Until>,
         now: Timestamp,
-        theme: &Theme,
+        cx: &App,
     ) -> AnyElement {
         let is_current = matches!(until, Some(Until::ProcessEnds { id, .. }) if *id == process.id);
         let title = process.title();
         let folder = process.folder.as_deref().and_then(|folder| {
             let name = folder.file_name()?.to_string_lossy().into_owned();
-            Some(note(name, theme).flex_none().max_w(px(88.)).truncate())
+            Some(note(name, cx).flex_none().max_w(px(88.)).truncate())
         });
         let time = Timestamp::from_microsecond(process.id.started_at)
             .ok()
             .map(|start| {
-                note(duration(now.duration_since(start)), theme)
+                note(duration(now.duration_since(start)), cx)
                     .flex_none()
                     .min_w(px(64.))
                     .text_right()
@@ -215,19 +218,24 @@ impl Panel {
             name: title.clone(),
         };
         let id = format!("command-{}", process.id.number);
-        row(SharedString::from(id), format!("Until {title} ends"), theme)
-            .aria_toggled(Toggled::from(is_current))
+        row(SharedString::from(id), format!("Until {title} ends"))
+            .toggled(is_current)
             .on_click(self.start(end, is_current))
             // The color marks the end that no other app offers.
-            .child(state_icon(is_current, Icon::Terminal, theme.accent, theme))
-            .child(div().flex_1().min_w_0().truncate().child(title))
+            .child(state_icon(
+                is_current,
+                IconName::Terminal,
+                cx.theme().primary,
+                cx,
+            ))
+            .child(row_text(title))
             .children(folder)
             .children(time)
             .into_any_element()
     }
 
     /// Lists the running apps.
-    fn apps(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn apps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let awake = self.awake.read(cx);
         let apps = awake.visible_apps();
         let until = awake.session().map(|session| session.until.clone());
@@ -239,19 +247,19 @@ impl Panel {
             let row = row(
                 SharedString::from(app.identifier),
                 format!("Until {} quits", app.name),
-                theme,
             )
             .pl(APP_INSET)
-            .aria_toggled(Toggled::from(is_current))
+            .toggled(is_current)
             .on_click(self.start(end, is_current))
-            .child(app_icon(image, Icon::Window, theme))
-            .child(div().flex_1().min_w_0().truncate().child(app.name))
+            .child(app_icon(image, IconName::AppWindow, cx))
+            .child(row_text(app.name))
             .when(is_current, |this| {
-                this.child(icon(Icon::Check, theme.accent))
+                this.child(icon(IconName::Check, cx.theme().primary))
             });
             (place, row.into_any_element())
         });
-        list("apps", group_apps(rows, APP_INSET, theme))
+        let rows: Vec<_> = rows.collect();
+        list("apps", group_apps(rows, APP_INSET, cx))
     }
 
     /// Returns a handler that starts a session. A click on the current session
@@ -260,7 +268,7 @@ impl Panel {
         &self,
         until: Until,
         is_current: bool,
-    ) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + use<> {
+    ) -> impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut App) + use<> {
         let awake = self.awake.clone();
         move |_, _, cx| {
             if !is_current {
@@ -269,7 +277,7 @@ impl Panel {
         }
     }
 
-    pub(super) fn switches(&self, theme: &Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn switches(&self, cx: &Context<Self>) -> Div {
         // A running session can have other values than the settings.
         let settings = cx.global::<Settings>();
         let session = self.awake.read(cx).session();
@@ -283,7 +291,6 @@ impl Panel {
             .child(switch(
                 "Keep the displays on",
                 screen == Screen::StaysOn,
-                theme,
                 move |is_on, _, cx| {
                     let screen = if is_on {
                         Screen::StaysOn
@@ -296,7 +303,6 @@ impl Panel {
             .child(switch(
                 "Sleep when the session ends",
                 afterwards == Afterwards::Sleep,
-                theme,
                 move |is_on, _, cx| {
                     let afterwards = if is_on {
                         Afterwards::Sleep
@@ -309,7 +315,7 @@ impl Panel {
     }
 
     /// Explains which other programs keep the Mac awake.
-    pub(super) fn other_programs(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn other_programs(&self, cx: &mut Context<Self>) -> Option<Div> {
         let awake = self.awake.read(cx);
         let title = if awake.is_awake() {
             "Also keeping this Mac awake"
@@ -322,12 +328,12 @@ impl Panel {
         }
         let programs = explanations
             .into_iter()
-            .map(|explanation| self.program(explanation, theme, cx))
+            .map(|explanation| self.program(explanation, cx))
             .collect::<Vec<_>>();
         Some(section(title).children(programs))
     }
 
-    fn program(&self, explanation: Explanation, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn program(&self, explanation: Explanation, cx: &mut Context<Self>) -> Div {
         let source = IconSource::Process {
             number: explanation.process,
             name: explanation.owner.clone(),
@@ -340,7 +346,7 @@ impl Panel {
         div()
             .flex()
             .gap_2()
-            .child(app_icon(image, Icon::Settings, theme))
+            .child(app_icon(image, IconName::Settings, cx))
             .child(
                 div()
                     .flex()
@@ -348,11 +354,11 @@ impl Panel {
                     .flex_1()
                     .min_w_0()
                     .child(div().truncate().child(explanation.owner))
-                    .child(note(reason, theme).line_clamp(2).text_ellipsis()),
+                    .child(note(reason, cx).line_clamp(2).text_ellipsis()),
             )
     }
 
-    pub(super) fn footer(&self, theme: &Theme, cx: &App) -> Div {
+    pub(super) fn footer(&self, cx: &App) -> Div {
         let rules = &cx.global::<Settings>().rules;
         let count = rules.iter().filter(|rule| rule.is_enabled).count();
         div()
@@ -361,32 +367,36 @@ impl Panel {
             .items_center()
             .gap_1()
             // The text of the commands is in line with the sections.
-            .px(px(7.))
+            .px_2()
             .py_2()
             .border_t_1()
-            .border_color(theme.border)
+            .border_color(cx.theme().border)
             .child(
-                command("Rules", format!("Rules, {count} on"), theme)
+                command("Rules", format!("Rules, {count} on"))
                     .on_click(|_, _, cx| preferences::show_tab(Tab::Rules, cx))
-                    .child(note(format!("{count} on"), theme)),
+                    .child(note(format!("{count} on"), cx)),
             )
             .child(div().flex_1())
             .child(
-                command("Settings", "Settings", theme)
-                    .tooltip(tooltip("⌘,"))
+                command("Settings", "Settings")
+                    .tooltip_with_action("Show the settings", &ShowSettings, None)
                     .on_click(|_, _, cx| preferences::show(cx)),
             )
             .child(
-                command("Quit", "Quit Yoake", theme)
-                    .tooltip(tooltip("⌘Q"))
+                command("Quit", "Quit Yoake")
+                    .tooltip_with_action("Quit Yoake", &Quit, None)
                     .on_click(|_, _, cx| cx.quit()),
             )
     }
 }
 
 /// Creates a command at the lower edge of the panel.
-fn command(text: &'static str, label: impl Into<SharedString>, theme: &Theme) -> Stateful<Div> {
-    row(text, label, theme).w_auto().h(px(28.)).child(text)
+fn command(text: &'static str, label: impl Into<SharedString>) -> Button {
+    Button::new(text)
+        .ghost()
+        .small()
+        .accessibility_label(label)
+        .child(control_text(text))
 }
 
 fn section(title: &'static str) -> Div {
@@ -394,31 +404,39 @@ fn section(title: &'static str) -> Div {
 }
 
 /// Creates a line for an end that does not depend on a command.
-fn work_row(label: &'static str, is_current: bool, symbol: Icon, theme: &Theme) -> Stateful<Div> {
-    row(label, label, theme)
-        .aria_toggled(Toggled::from(is_current))
-        .child(state_icon(is_current, symbol, theme.text_muted, theme))
-        .child(div().flex_1().min_w_0().truncate().child(label))
+fn work_row(label: &'static str, is_current: bool, symbol: IconName, cx: &App) -> Button {
+    row(label, label)
+        .toggled(is_current)
+        .child(state_icon(
+            is_current,
+            symbol,
+            cx.theme().muted_foreground,
+            cx,
+        ))
+        .child(row_text(label))
 }
 
 /// Draws the symbol of an end. The end of the current session has a check mark.
-fn state_icon(is_current: bool, symbol: Icon, color: Hsla, theme: &Theme) -> gpui::Svg {
+fn state_icon(is_current: bool, symbol: IconName, color: Hsla, cx: &App) -> Icon {
     if is_current {
-        icon(Icon::Check, theme.accent)
+        icon(IconName::Check, cx.theme().primary)
     } else {
         icon(symbol, color)
     }
 }
 
 /// Creates a list that scrolls if it has many lines.
-fn list(id: &'static str, rows: Vec<AnyElement>) -> Stateful<Div> {
+fn list(id: &'static str, rows: Vec<AnyElement>) -> impl IntoElement {
     let height: Pixels = ROW_HEIGHT * VISIBLE_ROWS;
     div()
-        .id(id)
         .flex()
         .flex_col()
+        .flex_none()
+        // The scroll area would otherwise fill the parent.
+        .h_auto()
         .max_h(height)
-        .overflow_y_scroll()
+        .overflow_y_scrollbar()
+        .id(id)
         .children(rows)
 }
 

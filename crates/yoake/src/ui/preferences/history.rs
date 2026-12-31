@@ -1,14 +1,21 @@
 //! The ended sessions and the ended periods of rules.
 
-use gpui::{Context, Div, FontWeight, PromptLevel, Window, div, prelude::*, px, relative};
+use gpui_kit::{
+    AnyElement, App, Context, Div, FontWeight, Window,
+    component::{ActiveTheme as _, WindowExt as _, button::ButtonVariant},
+    div,
+    prelude::*,
+    relative,
+};
 use jiff::{SignedDuration, ZonedDateTime, tz::TimeZone};
 use yoake_core::{Afterwards, Entry, clock, duration, time_awake};
 
 use super::Preferences;
 use crate::{
+    assets::IconName,
     awake::{describe_end, describe_entry},
-    theme::{Theme, tabular_digits},
-    ui::components::{Button, note, surface},
+    theme::{TITLE, tabular_digits},
+    ui::components::{button, empty_page, note, surface},
 };
 
 /// The period of the total.
@@ -28,69 +35,79 @@ fn describe_start(start: &ZonedDateTime, now: &ZonedDateTime) -> String {
 }
 
 impl Preferences {
-    pub(super) fn history(&self, theme: &Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn history(&self, cx: &Context<Self>) -> AnyElement {
         let awake = self.awake.read(cx);
         let history = awake.history();
         let now = &awake.observation().now;
-        let page = div().flex().flex_col().gap_4().px_6().py_4();
         if history.is_empty() {
-            return page.px_8().gap_0().child("No history yet").child(note(
+            return empty_page(
+                IconName::RotateCcwClock,
+                "No history yet",
                 "A session appears here after its end, and also the time in which a rule kept \
                  this Mac awake.",
-                theme,
-            ));
+                cx,
+            )
+            .into_any_element();
         }
         let end = now.timestamp();
         let total = duration(time_awake(history, end - WEEK, end));
         let last = history.len() - 1;
         let entries = history.iter().enumerate().map(|(index, entry)| {
-            line(entry, now, theme).when(index < last, |this| {
-                this.border_b_1().border_color(theme.border)
+            line(entry, now, cx).when(index < last, |this| {
+                this.border_b_1().border_color(cx.theme().border)
             })
         });
-        page.child(
-            div()
-                .flex()
-                .items_center()
-                .px_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .child(
-                            div()
-                                .text_size(px(21.))
-                                .line_height(relative(1.2))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .font_features(tabular_digits())
-                                .child(total),
-                        )
-                        .child(note("Sessions and rules in the last 7 days", theme)),
-                )
-                .child(
-                    Button::new("clear-history", "Clear history")
-                        .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
-                ),
-        )
-        .child(surface(theme).children(entries))
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap_4()
+            .px_6()
+            .py_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(
+                                div()
+                                    .text_size(TITLE)
+                                    .line_height(relative(1.2))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_features(tabular_digits())
+                                    .child(total),
+                            )
+                            .child(note("Sessions and rules in the last 7 days", cx)),
+                    )
+                    .child(
+                        button("clear-history", "Clear history")
+                            .outline()
+                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+                    ),
+            )
+            .child(surface(cx).children(entries))
+            .into_any_element()
     }
 
-    fn clear(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            "Clear the history?",
-            Some("You cannot restore it."),
-            &["Clear history", "Cancel"],
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            if answer.await == Ok(0) {
-                // The window can close before the answer.
-                let _ = this.update(cx, |this, cx| {
-                    this.awake.update(cx, |awake, cx| awake.clear_history(cx));
-                });
-            }
-        })
-        .detach();
+    fn clear(&self, window: &mut Window, cx: &mut App) {
+        let awake = self.awake.clone();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let awake = awake.clone();
+            alert
+                .title("Clear the history?")
+                .description("You cannot restore it.")
+                .confirm()
+                .ok_text("Clear history")
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text("Cancel")
+                .on_ok(move |_, _, cx| {
+                    awake.update(cx, |awake, cx| awake.clear_history(cx));
+                    true
+                })
+        });
     }
 }
 
@@ -105,7 +122,7 @@ fn describe_result(entry: &Entry) -> String {
     }
 }
 
-fn line(entry: &Entry, now: &ZonedDateTime, theme: &Theme) -> Div {
+fn line(entry: &Entry, now: &ZonedDateTime, cx: &App) -> Div {
     let start = entry.started_at().to_zoned_datetime(TimeZone::system());
     div()
         .flex()
@@ -118,7 +135,7 @@ fn line(entry: &Entry, now: &ZonedDateTime, theme: &Theme) -> Div {
                 .flex_1()
                 .min_w_0()
                 .child(div().truncate().child(describe_entry(entry)))
-                .child(note(describe_result(entry), theme)),
+                .child(note(describe_result(entry), cx)),
         )
         .child(
             div()
@@ -128,7 +145,7 @@ fn line(entry: &Entry, now: &ZonedDateTime, theme: &Theme) -> Div {
                 .child(duration(
                     entry.ended_at().duration_since(entry.started_at()),
                 ))
-                .child(note(describe_start(&start, now), theme)),
+                .child(note(describe_start(&start, now), cx)),
         )
 }
 

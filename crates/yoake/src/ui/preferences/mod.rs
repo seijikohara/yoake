@@ -7,22 +7,30 @@ mod rules;
 
 use std::rc::Rc;
 
-use gpui::{
+use gpui_kit::{
     AnyElement, App, Context, Div, Entity, FocusHandle, KeystrokeEvent, Pixels, Render, Role,
-    SharedString, Size, Stateful, Subscription, Window, div, prelude::*, px, size,
+    SharedString, Size, Subscription, Window,
+    component::{
+        ActiveTheme as _, Icon, h_flex,
+        scroll::ScrollableElement as _,
+        tab::{Tab as TabItem, TabBar},
+    },
+    div,
+    prelude::*,
+    px, size,
 };
 use yoake_macos::LoginItemStatus;
 
 use crate::{
-    assets::Icon,
+    assets::IconName,
     awake::Awake,
     login_item::{LoginItem, MainApp},
     menu_bar,
     settings::Settings,
-    theme::{ActiveTheme as _, Theme, follow_appearance},
+    theme::follow_appearance,
     ui::{
         app_icons::AppIcons,
-        components::{close_window, control, icon, note, window_root},
+        components::{close_window, control_text, note, window_root},
     },
     windows,
 };
@@ -55,12 +63,12 @@ impl Tab {
         }
     }
 
-    const fn icon(self) -> Icon {
+    const fn icon(self) -> IconName {
         match self {
-            Self::General => Icon::Settings,
-            Self::Rules => Icon::Rules,
-            Self::Battery => Icon::Bolt,
-            Self::History => Icon::History,
+            Self::General => IconName::Settings,
+            Self::Rules => IconName::SlidersHorizontal,
+            Self::Battery => IconName::Zap,
+            Self::History => IconName::RotateCcwClock,
         }
     }
 }
@@ -92,13 +100,8 @@ pub fn show(cx: &mut App) {
 /// Shows one page of the settings.
 pub fn show_tab(tab: Tab, cx: &mut App) {
     crate::ui::panel::close(cx);
-    let existing = cx
-        .windows()
-        .into_iter()
-        .find_map(|window| window.downcast::<Preferences>());
-    if let Some(window) = existing {
-        // The window can close at the same time.
-        let _ = window.update(cx, |this, _, cx| this.select(tab, cx));
+    if let Some((_, preferences)) = windows::find::<Preferences>(cx) {
+        preferences.update(cx, |this, cx| this.select(tab, cx));
     }
     windows::show_single("Yoake Settings", SIZE, cx, move |window, cx| {
         let mut this = Preferences::new(window, cx);
@@ -182,44 +185,30 @@ impl Preferences {
         }
     }
 
-    fn tabs(&self, theme: &Theme, cx: &Context<Self>) -> Stateful<Div> {
+    fn tabs(&self, cx: &Context<Self>) -> Div {
+        let selected = Tab::ALL.iter().position(|tab| *tab == self.tab);
         let tabs = Tab::ALL.map(|tab| {
-            let is_selected = tab == self.tab;
-            let hover = theme.hover;
-            let color = if is_selected {
-                theme.text
-            } else {
-                theme.text_muted
-            };
-            control(tab.label(), Role::Tab, tab.label(), theme)
-                .aria_selected(is_selected)
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .h(px(30.))
-                .px_3()
-                .rounded(px(6.))
-                .text_color(color)
-                .when(is_selected, |this| this.bg(theme.control))
-                .when(!is_selected, |this| {
-                    this.hover(move |style| style.bg(hover))
-                })
-                .active(|style| style.opacity(0.7))
-                .on_click(cx.listener(move |this, _, _, cx| this.select(tab, cx)))
-                .child(icon(tab.icon(), color))
-                .child(tab.label())
+            TabItem::new().aria_label(tab.label()).child(
+                h_flex()
+                    .gap_1p5()
+                    .child(Icon::new(tab.icon()).size_4())
+                    .child(control_text(tab.label())),
+            )
         });
+        let bar = TabBar::new("tabs")
+            .segmented()
+            .selected_index(selected.unwrap_or_default())
+            .children(tabs)
+            .on_click(cx.listener(|this, &index: &usize, _, cx| {
+                this.select(Tab::ALL[index], cx);
+            }));
         div()
-            .id("tabs")
-            .role(Role::TabList)
-            .aria_label("Settings")
             .flex()
             .flex_none()
             .justify_center()
-            .gap_1()
             .pt_3()
             .pb_1()
-            .children(tabs)
+            .child(bar)
     }
 }
 
@@ -227,7 +216,7 @@ impl Preferences {
 fn setting(
     label: &'static str,
     explanation: Option<SharedString>,
-    theme: &Theme,
+    cx: &App,
     control: impl IntoElement,
 ) -> Div {
     div()
@@ -241,37 +230,39 @@ fn setting(
                 .flex_1()
                 .min_w_0()
                 .child(label)
-                .children(explanation.map(|text| note(text, theme))),
+                .children(explanation.map(|text| note(text, cx))),
         )
         .child(control)
 }
 
 impl Render for Preferences {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let page: AnyElement = match self.tab {
-            Tab::General => self.general(&theme, cx).into_any_element(),
-            Tab::Rules => self.rules(&theme, cx).into_any_element(),
-            Tab::Battery => self.battery(&theme, cx).into_any_element(),
-            Tab::History => self.history(&theme, cx).into_any_element(),
+            Tab::General => self.general(cx).into_any_element(),
+            Tab::Rules => self.rules(cx),
+            Tab::Battery => self.battery(cx).into_any_element(),
+            Tab::History => self.history(cx),
         };
-        window_root(&theme)
-            .bg(theme.panel)
+        window_root(cx)
+            .bg(cx.theme().background)
             .track_focus(&self.focus)
             .on_action(close_window)
             .flex()
             .flex_col()
-            .child(self.tabs(&theme, cx))
+            .child(self.tabs(cx))
             .child(
                 div()
-                    // Each page has its own scroll position.
-                    .id(SharedString::from(format!("page-{}", self.tab.label())))
+                    .id("page")
                     .role(Role::TabPanel)
                     .aria_label(self.tab.label())
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .child(page.into_any_element()),
+                    .overflow_y_scrollbar()
+                    // Each page has its own scroll position.
+                    .id(SharedString::from(format!("page-{}", self.tab.label())))
+                    .child(page),
             )
     }
 }

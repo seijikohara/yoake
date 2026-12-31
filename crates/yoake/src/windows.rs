@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
-use gpui::{
-    ActivationPolicy, App, AppContext as _, Bounds, Context, DisplayId, Global, Pixels, Render,
-    Size, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, point, px, size,
+use gpui_kit::{
+    ActivationPolicy, AnyWindowHandle, App, AppContext as _, Bounds, Context, DisplayId, Entity,
+    Global, Pixels, Render, Size, TitlebarOptions, WeakEntity, Window, WindowBounds, WindowHandle,
+    WindowOptions, point, px, size,
 };
 use yoake_macos::{free_closed_windows, pointer_display};
 
@@ -38,6 +39,25 @@ pub fn display_size(id: Option<DisplayId>, cx: &App) -> Size<Pixels> {
         .map_or(UNKNOWN_DISPLAY, |display| display.bounds().size)
 }
 
+/// The latest window with a view of this type.
+struct Single<V: 'static> {
+    window: AnyWindowHandle,
+    view: WeakEntity<V>,
+}
+
+impl<V> Global for Single<V> {}
+
+/// Returns the open window that [`show_single`] created for this type of view.
+pub fn find<V: 'static>(cx: &App) -> Option<(AnyWindowHandle, Entity<V>)> {
+    let single = cx.try_global::<Single<V>>()?;
+    let view = single.view.upgrade()?;
+    let window = single.window;
+    cx.windows()
+        .iter()
+        .any(|open| open.window_id() == window.window_id())
+        .then_some((window, view))
+}
+
 /// Opens a window of a fixed size, or shows the existing window of this type.
 pub fn show_single<V: Render + 'static>(
     title: &'static str,
@@ -45,11 +65,7 @@ pub fn show_single<V: Render + 'static>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
-    let existing = cx
-        .windows()
-        .into_iter()
-        .find_map(|window| window.downcast::<V>());
-    if let Some(window) = existing {
+    if let Some((window, _)) = find::<V>(cx) {
         cx.activate(true);
         let result = window.update(cx, |_, window, _| window.activate_window());
         if let Err(error) = result {
@@ -76,7 +92,14 @@ pub fn show_single<V: Render + 'static>(
     // An app without a Dock icon has no menu bar and is not in the app switcher.
     cx.default_global::<Opening>().0 += 1;
     update_activation_policy(cx);
-    let window = cx.open_window(options, |window, cx| cx.new(|cx| build(window, cx)));
+    let window = gpui_kit::open_window(options, cx, |window, cx| {
+        let view = cx.new(|cx| build(window, cx));
+        cx.set_global(Single {
+            window: window.window_handle(),
+            view: view.downgrade(),
+        });
+        view
+    });
     cx.spawn(async move |cx| {
         let result = window.await;
         cx.update(|cx| {
@@ -120,11 +143,7 @@ pub fn follow_open_windows(cx: &mut App) {
 /// a message are not such windows.
 pub fn has_normal_window(cx: &App) -> bool {
     let is_opening = cx.try_global::<Opening>().is_some_and(|count| count.0 > 0);
-    is_opening
-        || cx
-            .windows()
-            .iter()
-            .any(|window| window.downcast::<Preferences>().is_some())
+    is_opening || find::<Preferences>(cx).is_some()
 }
 
 fn update_activation_policy(cx: &mut App) {

@@ -3,7 +3,7 @@
 use std::{any::Any, rc::Rc, time::Duration};
 
 use futures_channel::mpsc;
-use gpui::{App, Context, Entity, EventEmitter, Global, Task};
+use gpui_kit::{App, Context, Entity, EventEmitter, Global, Task};
 use jiff::{
     SignedDuration, Timestamp,
     civil::{Date, Time},
@@ -832,7 +832,7 @@ fn next_observation(
 
 #[cfg(test)]
 mod tests {
-    use gpui::{AppContext as _, TestAppContext};
+    use gpui_kit::{AppContext as _, TestAppContext};
     use yoake_core::{BatteryGuard, PowerSource};
 
     use super::*;
@@ -848,7 +848,7 @@ mod tests {
         (mac, awake)
     }
 
-    fn notices(awake: &Entity<Awake>, cx: &mut TestAppContext) -> gpui::Entity<Vec<Notice>> {
+    fn notices(awake: &Entity<Awake>, cx: &mut TestAppContext) -> gpui_kit::Entity<Vec<Notice>> {
         cx.update(|cx| {
             let notices = cx.new(|_| Vec::new());
             let target = notices.clone();
@@ -860,7 +860,7 @@ mod tests {
         })
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_mac_stays_awake_only_during_a_session(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         assert!(mac.0.borrow().requests.is_empty());
@@ -872,7 +872,7 @@ mod tests {
         assert!(mac.0.borrow().requests.is_empty());
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_session_ends_at_its_time(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         let notices = notices(&awake, cx);
@@ -893,7 +893,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_change_of_the_clock_does_not_change_the_length(cx: &mut TestAppContext) {
         let starts: [fn(&mut Awake, &mut Context<Awake>); 2] = [
             |awake, cx| awake.start_for(Some(30), cx),
@@ -921,7 +921,7 @@ mod tests {
         }
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_user_can_cancel_the_sleep_after_the_work(cx: &mut TestAppContext) {
         let settings = Settings {
             afterwards: Afterwards::Sleep,
@@ -974,7 +974,7 @@ mod tests {
         cx.run_until_parked();
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_canceled_sleep_removes_its_notice(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         let commands: [fn(&mut Awake, &mut Context<Awake>); 3] =
@@ -1000,7 +1000,7 @@ mod tests {
         assert_eq!(mac.0.borrow().sleeps, 0);
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_mac_stays_awake_after_the_user_opens_it(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         let end = fixtures::in_minutes(30);
@@ -1048,7 +1048,7 @@ mod tests {
         }
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_rule_follows_the_displays_immediately(cx: &mut TestAppContext) {
         let settings = Settings {
             rules: vec![display_rule()],
@@ -1063,7 +1063,7 @@ mod tests {
         }
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_history_contains_the_period_of_a_rule(cx: &mut TestAppContext) {
         let settings = Settings {
             rules: vec![display_rule()],
@@ -1086,7 +1086,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_history_does_not_count_the_sleep_of_the_mac(cx: &mut TestAppContext) {
         let settings = Settings {
             rules: vec![display_rule()],
@@ -1126,7 +1126,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn an_app_without_an_icon_still_runs(cx: &mut TestAppContext) {
         let app = fixtures::apps().remove(1).app;
         let rule = Rule {
@@ -1165,7 +1165,7 @@ mod tests {
         }
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_apps_in_the_menu_bar_follow_the_apps_in_the_dock(cx: &mut TestAppContext) {
         let (_, awake) = open(Settings::default(), cx);
         let names = awake.read_with(cx, |awake, _| {
@@ -1175,7 +1175,7 @@ mod tests {
         assert_eq!(names, ["Final Cut Pro", "Safari", "Xcode", "Beacon"]);
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_rejected_request_does_not_count_as_awake(cx: &mut TestAppContext) {
         let by_rule = Settings {
             rules: vec![display_rule()],
@@ -1215,7 +1215,7 @@ mod tests {
         }
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_request_names_the_current_reason(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         let reasons = || mac.0.borrow().reasons.clone();
@@ -1235,7 +1235,7 @@ mod tests {
         cx.read(|cx| assert_eq!(notices.read(cx)[..], []));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_rejected_change_keeps_the_earlier_request(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         let notices = notices(&awake, cx);
@@ -1258,7 +1258,7 @@ mod tests {
         assert!(mac.0.borrow().requests.is_empty());
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn stop_ends_a_rejected_session(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         mac.0.borrow_mut().rejects_requests = true;
@@ -1271,7 +1271,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_user_learns_that_macos_rejected_the_sleep(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         wait_for_command(&mac, &awake, cx);
@@ -1288,7 +1288,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_message_about_the_end_is_a_fact(cx: &mut TestAppContext) {
         let app = fixtures::apps().remove(1).app;
         let ends = [
@@ -1352,7 +1352,7 @@ mod tests {
         );
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_battery_guard_reports_its_objection_once(cx: &mut TestAppContext) {
         let settings = Settings {
             guard: BatteryGuard {
@@ -1376,7 +1376,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_command_of_another_program_names_an_existing_process(cx: &mut TestAppContext) {
         let (_, awake) = open(Settings::default(), cx);
         let request = |url| Request::from_url(url).unwrap();
@@ -1394,7 +1394,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_app_needs_no_timer_while_macos_reports_all_changes(cx: &mut TestAppContext) {
         let mut settings = Settings::default();
         let (_, awake) = open(settings.clone(), cx);
@@ -1460,7 +1460,7 @@ mod tests {
         })
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_user_can_continue_a_session_after_a_restart(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         awake.update(cx, |awake, cx| {
@@ -1491,7 +1491,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_app_offers_only_a_session_that_can_reach_its_end(cx: &mut TestAppContext) {
         let process = fixtures::processes().pop().unwrap();
         let wait_for_process = Until::ProcessEnds {
@@ -1524,7 +1524,7 @@ mod tests {
         }
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn another_session_replaces_the_offer(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         awake.update(cx, |awake, cx| awake.start_for(Some(60), cx));
@@ -1539,7 +1539,7 @@ mod tests {
         assert_eq!(interrupted(&awake, cx), None);
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_history_contains_the_work_that_ended_with_the_app(cx: &mut TestAppContext) {
         let rule = Rule {
             id: 1,
@@ -1593,7 +1593,7 @@ mod tests {
         })
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_app_saves_the_time_when_it_quits(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         assert_eq!(seen_at(&awake, cx), None);
@@ -1604,7 +1604,7 @@ mod tests {
         assert_eq!(seen_at(&awake, cx), Some(mac.now().timestamp()));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_change_of_the_mac_does_not_delay_the_next_save(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         awake.update(cx, |awake, cx| awake.start_for(None, cx));
@@ -1620,7 +1620,7 @@ mod tests {
         assert_eq!(seen_at(&awake, cx), Some(mac.now().timestamp()));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_continued_session_does_not_become_longer(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
         awake.update(cx, |awake, cx| awake.start_for(Some(30), cx));
@@ -1640,7 +1640,7 @@ mod tests {
         });
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_work_of_the_last_run_appears_once(cx: &mut TestAppContext) {
         let settings = Settings {
             rules: vec![
