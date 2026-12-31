@@ -229,6 +229,7 @@ A rule keeps the Mac awake while its condition is true, without a click.
 
 The name of a command must be exact, with the same capital letters. Enter it without a path and without arguments.
 For a tool that runs in Java, enter the name that the panel shows, such as `gradle`. The name `java` matches every Java program.
+For a script, enter the name of the script that the panel shows, or the name of its interpreter. The name `python3` matches every script that `python3` runs.
 
 Below an active rule, you see **Active now**.
 **The condition is true, but the rule has no effect now** means that a [limit of the battery](#protect-the-battery) applies or that macOS rejected the request to stay awake.

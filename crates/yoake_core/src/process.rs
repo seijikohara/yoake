@@ -394,8 +394,18 @@ impl Process {
     }
 
     fn interpreter(&self) -> Option<&'static Interpreter> {
-        let first = self.arguments.first().unwrap_or(&self.name);
-        Interpreter::named(&program_name(first))
+        Interpreter::named(&self.first_name())
+    }
+
+    /// Returns the name of the interpreter that runs the program, for example
+    /// `python3`. The name of its executable can be different.
+    pub(crate) fn interpreter_name(&self) -> Option<String> {
+        self.interpreter().map(|_| self.first_name())
+    }
+
+    /// Returns the name of the program in the first argument.
+    fn first_name(&self) -> String {
+        program_name(self.arguments.first().unwrap_or(&self.name))
     }
 }
 

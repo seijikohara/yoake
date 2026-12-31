@@ -37,7 +37,8 @@ pub enum Condition {
     /// An app runs.
     AppRuns(App),
     /// A process with this name runs, for example `cargo`. The name is the file
-    /// name of the executable or the first word of [`Process::title`].
+    /// name of the executable, the first word of [`Process::title`], or the name of
+    /// the interpreter that runs a script.
     ///
     /// [`Process::title`]: crate::Process::title
     CommandRuns(String),
@@ -185,10 +186,11 @@ impl Condition {
     pub fn is_met(&self, observation: &Observation) -> bool {
         match self {
             Self::AppRuns(app) => observation.has_app(app),
-            Self::CommandRuns(name) => observation
-                .processes
-                .iter()
-                .any(|process| process.name == *name || process.program() == *name),
+            Self::CommandRuns(name) => observation.processes.iter().any(|process| {
+                process.name == *name
+                    || process.program() == *name
+                    || process.interpreter_name().as_ref() == Some(name)
+            }),
             Self::PowerAdapter => observation.power.source == PowerSource::Adapter,
             Self::ExternalDisplay => observation.external_displays > 0,
             Self::Schedule(schedule) => schedule.contains(&observation.now),
@@ -346,6 +348,31 @@ mod tests {
         assert!(runs("npm"));
         assert!(!runs("np"));
         assert!(!runs("ci"));
+    }
+
+    #[test]
+    fn a_script_also_has_the_name_of_its_interpreter() {
+        let script = "/x/site-packages/ansible/cli/playbook.py";
+        let framework = "/x/Python.app/Contents/MacOS/Python";
+        for (interpreter, name) in [(framework, "python"), ("python3", "python3")] {
+            let mut observation = observation();
+            observation.processes = vec![Process {
+                id: ProcessId {
+                    number: 1,
+                    started_at: 0,
+                },
+                parent: 0,
+                name: "Python".to_owned(),
+                arguments: vec![interpreter.to_owned(), script.to_owned()],
+                folder: None,
+                is_in_terminal: false,
+            }];
+            let runs = |name: &str| Condition::CommandRuns(name.to_owned()).is_met(&observation);
+            assert!(runs(name), "{name}");
+            assert!(runs("playbook"));
+            assert!(!runs("ansible"));
+            assert_eq!(observation.processes[0].title(), "playbook");
+        }
     }
 
     #[test]
