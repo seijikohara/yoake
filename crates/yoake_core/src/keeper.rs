@@ -6,8 +6,8 @@ use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Afterwards, App, BatteryGuard, Condition, Load, Objection, Power, Process, Rule, RuleRecord,
-    RunningApp, Screen, Session, Until,
+    Afterwards, App, BatteryGuard, Condition, Load, Objection, Power, Process, ProcessId, Rule,
+    RuleRecord, RunningApp, Screen, Session, Unfinished, Until,
 };
 
 /// The state of the Mac at one point in time.
@@ -31,6 +31,21 @@ pub struct Observation {
 }
 
 impl Observation {
+    /// Returns whether an end with a known time or with a running program is still
+    /// in the future.
+    pub fn can_reach(&self, until: &Until) -> bool {
+        match until {
+            Until::Time(end) => *end > self.now.timestamp(),
+            Until::ProcessEnds { id, .. } => self.has_process(*id),
+            Until::AppQuits(app) => self.has_app(app),
+            Until::Stopped | Until::Quiet { .. } => false,
+        }
+    }
+
+    fn has_process(&self, id: ProcessId) -> bool {
+        self.processes.iter().any(|process| process.id == id)
+    }
+
     /// Returns whether an app runs. The name of the app does not matter, because
     /// it changes with the language.
     pub(crate) fn has_app(&self, app: &App) -> bool {
@@ -69,11 +84,14 @@ pub struct Keeper {
 }
 
 /// A rule that keeps the Mac awake.
-#[derive(Clone, Debug)]
-struct WorkingRule {
-    id: u32,
-    condition: Condition,
-    started_at: Timestamp,
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorkingRule {
+    /// The identifier of the rule.
+    pub id: u32,
+    /// The condition of the rule.
+    pub condition: Condition,
+    /// The time when the rule became active.
+    pub started_at: Timestamp,
 }
 
 /// The time with a low load after which [`Condition::Busy`] becomes false. Most
@@ -172,6 +190,8 @@ pub enum EndReason {
     Replaced,
     /// The battery guard objected.
     Battery(Objection),
+    /// The app ended.
+    Quit,
 }
 
 impl Keeper {
@@ -287,6 +307,16 @@ impl Keeper {
         events
     }
 
+    /// Returns what keeps the Mac awake now, or `None` if the app has no work.
+    pub fn unfinished(&self, now: Timestamp) -> Option<Unfinished> {
+        let has_work = self.state.session.is_some() || !self.working_rules.is_empty();
+        has_work.then(|| Unfinished {
+            session: self.state.session.clone(),
+            rules: self.working_rules.clone(),
+            seen_at: now,
+        })
+    }
+
     /// Returns the periods of rules that ended since the last call.
     pub fn take_ended_rules(&mut self) -> Vec<RuleRecord> {
         mem::take(&mut self.ended_rules)
@@ -343,10 +373,7 @@ impl Keeper {
         let is_complete = match &session.until {
             Until::Stopped => false,
             Until::Time(end) => now >= *end,
-            Until::ProcessEnds { id, .. } => !observation
-                .processes
-                .iter()
-                .any(|process| process.id == *id),
+            Until::ProcessEnds { id, .. } => !observation.has_process(*id),
             Until::AppQuits(app) => !observation.has_app(app),
             Until::Quiet { minutes } => {
                 self.quiet_time.total >= SignedDuration::from_mins(i64::from(*minutes))
@@ -487,7 +514,7 @@ mod tests {
     use jiff::{ToSpan as _, civil::date, tz::TimeZone};
 
     use super::*;
-    use crate::{Place, PowerSource, ProcessId};
+    use crate::{Place, PowerSource};
 
     const RULE: u32 = 7;
     const LOW: Event = Event::HeldBack(Objection::LowCharge(20));
@@ -1143,6 +1170,55 @@ mod tests {
         mac.keeper.set_rules(vec![display_rule()]);
         assert_eq!(mac.demand(), None);
         assert_eq!(mac.observe(), [Event::RuleStarted(RULE)]);
+    }
+
+    #[test]
+    fn unfinished_work_contains_the_session_and_the_working_rules() {
+        let mut mac = Mac::new(vec![display_rule()]);
+        mac.observe();
+        assert_eq!(mac.keeper.unfinished(mac.now()), None);
+        mac.displays(1).observe();
+        let started_at = mac.now();
+        mac.after(60);
+        mac.start(Until::Stopped);
+        let unfinished = mac.keeper.unfinished(mac.now()).unwrap();
+        assert_eq!(unfinished.session, mac.keeper.state().session);
+        assert_eq!(unfinished.seen_at, mac.now());
+        let rule = WorkingRule {
+            id: RULE,
+            condition: Condition::ExternalDisplay,
+            started_at,
+        };
+        assert_eq!(unfinished.rules, [rule]);
+        mac.stop();
+        assert_eq!(mac.keeper.unfinished(mac.now()), None);
+    }
+
+    #[test]
+    fn a_session_can_continue_until_its_end() {
+        let mut mac = Mac::new(Vec::new());
+        mac.observation.processes = vec![process(10, 1)];
+        mac.observation.apps = vec![running("a.b")];
+        let wait_for = |started_at| Until::ProcessEnds {
+            id: ProcessId {
+                number: 10,
+                started_at,
+            },
+            name: "make".to_owned(),
+        };
+        for (until, expected) in [
+            (Until::Time(mac.now() + 1.seconds()), true),
+            (Until::Time(mac.now()), false),
+            (wait_for(1), true),
+            // Another process uses the number again.
+            (wait_for(2), false),
+            (Until::AppQuits(app("a.b")), true),
+            (Until::AppQuits(app("a.c")), false),
+            (Until::Stopped, false),
+            (Until::Quiet { minutes: 10 }, false),
+        ] {
+            assert_eq!(mac.observation.can_reach(&until), expected, "{until:?}");
+        }
     }
 
     /// Returns the length in seconds and the reason of each ended period.

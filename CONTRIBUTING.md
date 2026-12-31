@@ -35,7 +35,7 @@ The terminal shows only errors by default. To see warnings also, set the environ
 | `crates/yoake_core` | The decisions, without `unsafe` code and without calls to macOS |
 | `crates/yoake_core/src/keeper.rs` | Decides from the session, the rules, and the battery whether the Mac stays awake |
 | `crates/yoake_core/src/session.rs`, `rule.rs`, `battery.rs` | The end of a session, the conditions of the rules, and the limits of the battery |
-| `crates/yoake_core/src/history.rs` | The periods in the history, and their total time |
+| `crates/yoake_core/src/history.rs` | The periods in the history, their total time, and the unfinished work |
 | `crates/yoake_core/src/load.rs` | The limits below which the Mac has little work |
 | `crates/yoake_core/src/process.rs` | Selects the commands that a user waits for, and creates their titles |
 | `crates/yoake_core/src/explanation.rs` | Explains the requests of other programs in plain words |
@@ -44,7 +44,7 @@ The terminal shows only errors by default. To see warnings also, set the environ
 | `crates/yoake` | The app |
 | `crates/yoake/src/awake.rs` | The state of the app. It observes the Mac and applies the decision. |
 | `crates/yoake/src/system.rs` | The interface between the app and `yoake_macos`. The tests replace it. |
-| `crates/yoake/src/settings.rs` | The settings and the history in the user defaults |
+| `crates/yoake/src/settings.rs` | The settings, the history, and the unfinished work in the user defaults |
 | `crates/yoake/src/ui/panel` | The panel below the icon in the menu bar |
 | `crates/yoake/src/ui/preferences` | The pages of the settings |
 | `crates/yoake/src/fixtures.rs` | A fake Mac for the tests and the images of the documentation |

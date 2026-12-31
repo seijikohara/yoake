@@ -6,7 +6,8 @@ use gpui::{App, AppContext as _, Entity};
 use jiff::{SignedDuration, Timestamp, ToSpan as _, ZonedDateTime, civil::date, tz::TimeZone};
 use yoake_core::{
     Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Entry, Load, Place, Power,
-    PowerSource, Process, ProcessId, Record, Rule, RuleRecord, RunningApp, Schedule, Screen, Until,
+    PowerSource, Process, ProcessId, Record, Rule, RuleRecord, RunningApp, Schedule, Screen,
+    Unfinished, Until,
 };
 use yoake_macos::{AppIcon, Error, SleepTimers};
 
@@ -202,7 +203,13 @@ impl FakeMac {
 
     /// Creates the state of the app on this Mac.
     pub fn awake(&self, cx: &mut App) -> Entity<Awake> {
-        let awake = cx.new(|cx| Awake::new(Box::new(self.clone()), history(), cx));
+        self.awake_after(None, cx)
+    }
+
+    /// Creates the state of the app after an earlier run.
+    pub fn awake_after(&self, last_run: Option<Unfinished>, cx: &mut App) -> Entity<Awake> {
+        let system = Box::new(self.clone());
+        let awake = cx.new(|cx| Awake::new(system, history(), last_run, cx));
         Awake::share(awake.clone(), cx);
         awake
     }

@@ -140,10 +140,10 @@ Yoake checks every 3 seconds whether the command still runs.
 ### Wait for an app or for little work
 
 The list of apps contains the running apps with an icon in the Dock.
-The apps without such an icon follow below **Not in the Dock**, for example an app that is only in the menu bar. The background programs of macOS are not in the list.
+The other apps follow below **Not in the Dock**, for example an app that is only in the menu bar. The background programs of macOS are not in the list.
 The session continues if the app hides its icon later, until the app quits.
 
-**This Mac has little work** ends the session after 10 minutes in which all these values stay below their limits:
+**This Mac has little work** ends the session after 10 minutes in which every value in the table stays below its limit:
 
 | Value | Limit | Reason for the limit |
 | --- | --- | --- |
@@ -167,7 +167,22 @@ The two switches change the current session and all later sessions that you star
 **Stop** also stops each active rule. Such a rule starts again when its condition becomes true the next time.
 To start it immediately, turn the rule off and on in the settings.
 
-A session also ends when you quit Yoake. It does not continue after the next start.
+A session also ends when you quit Yoake.
+
+### Continue the last session
+
+A session can end with Yoake, for example when you quit the app, restart the Mac, or after a crash.
+The session does not continue automatically.
+
+1. Open Yoake, and click its icon in the menu bar.
+2. Click the line below **Continue the last session**.
+
+The session keeps its original end and both switches. The panel shows the line only if one condition is true:
+
+- The time at which the session ends is in the future.
+- The command or the app that the session waits for still runs.
+
+The line disappears when you start another session or quit Yoake again.
 
 ### Let the Mac sleep after the work
 
@@ -280,6 +295,7 @@ Each line shows the end or the condition, the kind, the result, the length, and 
 | **Session: completed, then sleep** | The session reached its end, and Yoake announced the sleep of the Mac |
 | **Session: stopped** | You stopped the session |
 | **Session: replaced by another session** | You started another session |
+| **Session: ended with Yoake** | You quit Yoake, the Mac restarted, or Yoake crashed. After a crash, the end can be up to 5 minutes too early |
 | **Session: ended to protect the battery** | A [limit of the battery](#protect-the-battery) ended the session |
 | **Rule: completed** | The condition of the rule became false |
 | **Rule: stopped** | You clicked **Stop**, or you changed, turned off, or removed the rule |
@@ -426,7 +442,7 @@ The other shortcuts work in the panel and in the settings:
 | <kbd>↑</kbd> <kbd>↓</kbd> | Change the selected time by 15 minutes, or by one hour with <kbd>⇧</kbd> |
 | <kbd>⌘,</kbd> | Show the settings |
 | <kbd>⌘W</kbd> <kbd>Esc</kbd> | Close the panel or the window. While you edit a rule, <kbd>Esc</kbd> discards the changes. |
-| <kbd>⌘Q</kbd> | Quit Yoake. The current session ends. |
+| <kbd>⌘Q</kbd> | Quit Yoake. The current session ends, and you can continue it after the next start. |
 
 These shortcuts work in the settings:
 

@@ -8,7 +8,7 @@ use gpui::{
 };
 use jiff::{SignedDuration, civil::time};
 use yoake_core::{
-    Afterwards, Condition, Days, EndReason, PowerSource, Rule, Schedule, Screen, Until,
+    Afterwards, Condition, Days, EndReason, PowerSource, Rule, Schedule, Screen, Unfinished, Until,
 };
 use yoake_macos::{ItemPosition, LoginItemStatus};
 
@@ -114,6 +114,29 @@ fn one_click_starts_a_session(cx: &mut TestAppContext) {
     click("No end", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until you stop it"));
     assert!(cx.debug_bounds("Add 30 min").is_none());
+}
+
+#[gpui::test]
+fn one_click_continues_the_last_session(cx: &mut TestAppContext) {
+    let (mac, awake) = cx.update(|cx| init(Settings::default(), cx));
+    let last_run = awake.update(cx, |awake, cx| {
+        awake.start_for(Some(60), cx);
+        Unfinished {
+            session: awake.session().cloned(),
+            rules: Vec::new(),
+            seen_at: mac.0.borrow().now.timestamp(),
+        }
+    });
+    drop(awake);
+    mac.advance(SignedDuration::from_mins(20));
+    let awake = cx.update(|cx| mac.awake_after(Some(last_run), cx));
+    let (_, cx) = open(PANEL, Panel::new, cx);
+    assert_eq!(end(&awake, cx), None);
+    // The section is the first one, so its control is also the first in the order.
+    cx.simulate_keystrokes("tab");
+    press("enter", cx);
+    assert_eq!(end(&awake, cx).as_deref(), Some("Until 23:48"));
+    assert!(cx.debug_bounds("Continue: Until 23:48").is_none());
 }
 
 #[gpui::test]

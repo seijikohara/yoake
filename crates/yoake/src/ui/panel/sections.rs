@@ -12,7 +12,7 @@ use yoake_core::{
 use super::Panel;
 use crate::{
     assets::Icon,
-    awake::next_time,
+    awake::{Awake, describe, next_time},
     settings::{SESSION_LENGTHS, Settings},
     system::IconSource,
     theme::{Theme, tabular_digits},
@@ -43,6 +43,28 @@ pub(super) fn first_end(now: Time) -> Time {
 }
 
 impl Panel {
+    /// The session that ended with the last run of the app.
+    pub(super) fn last_session(&self, theme: &Theme, cx: &Context<Self>) -> Option<Div> {
+        let awake = self.awake.read(cx);
+        let session = awake.interrupted()?;
+        let until = describe(&session.until);
+        let time = match session.until {
+            Until::Time(end) => {
+                let wait = end.duration_since(awake.observation().now.timestamp());
+                let wait = note(format!("in {}", duration(wait)), theme);
+                Some(wait.flex_none().font_features(tabular_digits()))
+            }
+            _ => None,
+        };
+        let awake = self.awake.clone();
+        let row = row("continue", format!("Continue: {until}"), theme)
+            .on_click(move |_, _, cx| awake.update(cx, Awake::continue_session))
+            .child(icon(Icon::History, theme.accent))
+            .child(div().flex_1().min_w_0().truncate().child(until))
+            .children(time);
+        Some(section("Continue the last session").child(surface(theme).p_1().child(row)))
+    }
+
     /// The sessions with a fixed length.
     pub(super) fn durations(&self, theme: &Theme, cx: &Context<Self>) -> Div {
         let settings = cx.global::<Settings>();

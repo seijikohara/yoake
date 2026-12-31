@@ -152,7 +152,8 @@ Without a session and without rules, a closed panel needs no timer. Yoake then w
 - **Apps without an icon in the Dock:** The lists also contain background programs of other developers, because macOS does not tell which apps have an icon in the menu bar.
 - **Other programs:** Yoake derives the reasons from the names of the programs and their requests. It cannot end these requests.
 - **History:** The history contains the last 250 sessions and the last 250 active times of rules. The limit keeps the file below 150 kB.
-- **End of the app:** A session ends when Yoake quits. It does not continue after a restart, and the history does not contain it.
+- **End of the app:** A session ends when Yoake quits. After the next start, one click in the panel continues it. A session without an end, or with an end after little work, cannot continue.
+- **Unexpected end of the app:** Yoake saves the time every 5 minutes. After a crash, the end in the history can be up to 5 minutes too early.
 - **Not included:** Yoake does not move the pointer to simulate input.
 
 ## Prior art

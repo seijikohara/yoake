@@ -3,7 +3,7 @@
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{Condition, EndReason, Record};
+use crate::{Afterwards, Condition, EndReason, Record, Session, WorkingRule};
 
 /// A period in the history.
 ///
@@ -58,6 +58,50 @@ impl Entry {
     }
 }
 
+/// The session and the rules that keep the Mac awake at one point in time.
+///
+/// The app saves the value regularly. If the app ends, the saved value shows at the
+/// next start what the app could not finish.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Unfinished {
+    /// The session of the user.
+    pub session: Option<Session>,
+    /// The rules that keep the Mac awake.
+    pub rules: Vec<WorkingRule>,
+    /// The time of the value.
+    pub seen_at: Timestamp,
+}
+
+impl Unfinished {
+    /// Returns whether another value differs only in its time.
+    pub fn has_same_work(&self, other: &Self) -> bool {
+        self.session == other.session && self.rules == other.rules
+    }
+
+    /// Returns the periods as entries that ended with the app.
+    pub fn entries(&self) -> Vec<Entry> {
+        // The clock can show an earlier time after a correction.
+        let session = self.session.iter().map(|session| {
+            Entry::Session(Record {
+                until: session.until.clone(),
+                started_at: session.started_at,
+                ended_at: self.seen_at.max(session.started_at),
+                reason: EndReason::Quit,
+                afterwards: Afterwards::Nothing,
+            })
+        });
+        let rules = self.rules.iter().map(|rule| {
+            Entry::Rule(RuleRecord {
+                condition: rule.condition.clone(),
+                started_at: rule.started_at,
+                ended_at: self.seen_at.max(rule.started_at),
+                reason: EndReason::Quit,
+            })
+        });
+        session.chain(rules).collect()
+    }
+}
+
 /// Returns the time after `start` in which at least one period applied. The time
 /// of two periods at once counts only once.
 pub fn time_awake(entries: &[Entry], start: Timestamp) -> SignedDuration {
@@ -81,6 +125,7 @@ pub fn time_awake(entries: &[Entry], start: Timestamp) -> SignedDuration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Screen, Until};
 
     /// Returns a period that starts and ends some hours after 1970.
     fn rule(start: i64, end: i64) -> Entry {
@@ -96,6 +141,35 @@ mod tests {
     fn hours(entries: &[Entry], start: i64) -> i64 {
         let start = Timestamp::UNIX_EPOCH + SignedDuration::from_hours(start);
         time_awake(entries, start).as_hours()
+    }
+
+    #[test]
+    fn unfinished_periods_end_with_the_app() {
+        let at = |hour| Timestamp::UNIX_EPOCH + SignedDuration::from_hours(hour);
+        let unfinished = Unfinished {
+            session: Some(Session {
+                until: Until::Stopped,
+                screen: Screen::StaysOn,
+                afterwards: Afterwards::Sleep,
+                started_at: at(3),
+                deadline: None,
+            }),
+            rules: vec![WorkingRule {
+                id: 1,
+                condition: Condition::PowerAdapter,
+                started_at: at(1),
+            }],
+            seen_at: at(5),
+        };
+        let entries = unfinished.entries();
+        let [Entry::Session(session), Entry::Rule(rule)] = &entries[..] else {
+            panic!("expected a session and a rule, but got {entries:?}");
+        };
+        assert_eq!((session.started_at, session.ended_at), (at(3), at(5)));
+        assert_eq!(session.reason, EndReason::Quit);
+        assert_eq!(session.afterwards, Afterwards::Nothing);
+        assert_eq!((rule.started_at, rule.ended_at), (at(1), at(5)));
+        assert_eq!(rule.reason, EndReason::Quit);
     }
 
     #[test]

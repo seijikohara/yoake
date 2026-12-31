@@ -1,6 +1,7 @@
-//! The settings and the history that the app keeps between two starts.
+//! The settings, the history, and the unfinished work that the app keeps between two
+//! starts.
 //!
-//! macOS stores both as JSON in the user defaults of the app. Another version of
+//! macOS stores them as JSON in the user defaults of the app. Another version of
 //! the app can have saved them, because all versions share the user defaults. An
 //! unreadable part must therefore not affect the other parts.
 
@@ -9,11 +10,12 @@ use std::mem;
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
-use yoake_core::{Afterwards, BatteryGuard, Entry, Rule, Screen};
+use yoake_core::{Afterwards, BatteryGuard, Entry, Rule, Screen, Unfinished};
 use yoake_macos::{Shortcut, read_text, write_text};
 
 const SETTINGS_KEY: &str = "Settings";
 const HISTORY_KEY: &str = "History";
+const UNFINISHED_KEY: &str = "Unfinished";
 /// The end of the key under which the app keeps an unreadable text.
 const BACKUP_SUFFIX: &str = "Backup";
 /// The fields without which a rule has no meaning.
@@ -128,6 +130,16 @@ pub fn clear_history(history: &mut Vec<Entry>) {
     write(HISTORY_KEY, history);
 }
 
+/// Reads what kept the Mac awake when the app ended.
+pub fn load_unfinished() -> Option<Unfinished> {
+    read(UNFINISHED_KEY, parse_unfinished).flatten()
+}
+
+/// Saves what keeps the Mac awake. `None` means that the app has no work.
+pub fn save_unfinished(unfinished: Option<&Unfinished>) {
+    write(UNFINISHED_KEY, &unfinished);
+}
+
 fn read<T>(key: &str, parse: fn(&str) -> serde_json::Result<T>) -> Option<T> {
     parse_or_keep(&read_text(key)?, parse, |text| {
         save_text(&format!("{key}{BACKUP_SUFFIX}"), text);
@@ -170,6 +182,10 @@ fn parse_settings(text: &str) -> serde_json::Result<Settings> {
 /// Reads the history without the unreadable periods.
 fn parse_history(text: &str) -> serde_json::Result<Vec<Entry>> {
     parse_items(serde_json::from_str(text)?, serde_json::from_value)
+}
+
+fn parse_unfinished(text: &str) -> serde_json::Result<Option<Unfinished>> {
+    serde_json::from_str(text)
 }
 
 /// Reads the elements of a list, and leaves out the unreadable ones.
@@ -230,8 +246,9 @@ fn save_text(key: &str, text: &str) {
 
 #[cfg(test)]
 mod tests {
+    use jiff::SignedDuration;
     use serde_json::json;
-    use yoake_core::{Condition, EndReason, Objection};
+    use yoake_core::{Condition, EndReason, Objection, Session, Until, WorkingRule};
 
     use super::*;
 
@@ -377,6 +394,30 @@ mod tests {
     fn the_history_keeps_both_kinds() {
         let text = serde_json::to_string(&crate::fixtures::history()).unwrap();
         assert_eq!(parse_history(&text).unwrap(), crate::fixtures::history());
+    }
+
+    #[test]
+    fn the_unfinished_work_stays_readable() {
+        let started_at = crate::fixtures::now().timestamp();
+        let unfinished = Unfinished {
+            session: Some(Session {
+                until: Until::Time(started_at + SignedDuration::from_hours(1)),
+                screen: Screen::StaysOn,
+                afterwards: Afterwards::Sleep,
+                started_at,
+                deadline: Some(SignedDuration::from_hours(9)),
+            }),
+            rules: vec![WorkingRule {
+                id: 1,
+                condition: Condition::PowerAdapter,
+                started_at,
+            }],
+            seen_at: started_at,
+        };
+        for value in [Some(unfinished), None] {
+            let text = serde_json::to_string(&value).unwrap();
+            assert_eq!(parse_unfinished(&text).unwrap(), value);
+        }
     }
 
     #[test]

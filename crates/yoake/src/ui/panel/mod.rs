@@ -116,6 +116,7 @@ impl Render for Panel {
             .p_4()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .children(self.last_session(&theme, cx))
             .child(self.durations(&theme, cx))
             .child(self.clock(&theme, cx))
             .child(self.work(&theme, cx))

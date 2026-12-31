@@ -36,7 +36,7 @@ use yoake::{
         toast::{self, Toast},
     },
 };
-use yoake_core::{Afterwards, Power, PowerSource, Screen, Until};
+use yoake_core::{Afterwards, Power, PowerSource, Screen, Session, Unfinished, Until};
 
 /// The radius that macOS gives to the corners of a window, in points.
 const CORNER_RADIUS: f32 = 12.;
@@ -46,6 +46,8 @@ const CORNER_RADIUS: f32 = 12.;
 struct Scene {
     settings: Settings,
     mac: FakeMac,
+    /// The work that the app could not finish before it ended.
+    last_run: Option<Unfinished>,
     /// Changes the state after the start of the app.
     act: fn(&mut Awake, &FakeMac, &mut Context<Awake>),
     clicks: Vec<Point<Pixels>>,
@@ -59,6 +61,7 @@ impl Scene {
         Self {
             settings: fixtures::settings(),
             mac,
+            last_run: None,
             act: |_, _, _| {},
             clicks: Vec::new(),
         }
@@ -141,6 +144,36 @@ impl Output<'_> {
         let scene = Scene::new();
         scene.mac.0.borrow_mut().apps = fixtures::apps();
         self.panel("other-rule", scene)?;
+
+        let now = fixtures::now().timestamp();
+        let process = fixtures::processes().remove(4);
+        for (name, until) in [
+            (
+                "other-continue-time",
+                Until::Time(now + SignedDuration::from_mins(100)),
+            ),
+            (
+                "other-continue-command",
+                Until::ProcessEnds {
+                    id: process.id,
+                    name: "a-command with-a-long-name of-a-target".to_owned(),
+                },
+            ),
+        ] {
+            let mut scene = Scene::new();
+            scene.last_run = Some(Unfinished {
+                session: Some(Session {
+                    until,
+                    screen: Screen::MayTurnOff,
+                    afterwards: Afterwards::Nothing,
+                    started_at: now - SignedDuration::from_mins(20),
+                    deadline: None,
+                }),
+                rules: Vec::new(),
+                seen_at: now,
+            });
+            self.panel(name, scene)?;
+        }
 
         let mut scene = Scene::new();
         scene.settings = Settings::default();
@@ -364,7 +397,7 @@ fn render<V: Render + 'static>(
         cx.set_reduce_motion(true);
         actions::init(cx);
         text_input::init(cx);
-        let awake = mac.awake(cx);
+        let awake = mac.awake_after(scene.last_run.clone(), cx);
         awake.update(cx, |awake, cx| (scene.act)(awake, &mac, cx));
     });
     let window = cx.open_window(size, |window, cx| cx.new(|cx| build(window, cx)))?;
