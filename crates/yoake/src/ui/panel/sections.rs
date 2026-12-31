@@ -5,19 +5,21 @@ use gpui::{
     prelude::*, px,
 };
 use jiff::{Timestamp, ToSpan as _, civil::Time};
-use yoake_core::{Afterwards, AssertionKind, Explanation, Process, Screen, Until, duration};
+use yoake_core::{
+    Afterwards, AssertionKind, Explanation, Load, Process, RunningApp, Screen, Until, duration,
+};
 
 use super::Panel;
 use crate::{
     assets::Icon,
-    awake::next_time,
+    awake::{Awake, describe, next_time},
     settings::{SESSION_LENGTHS, Settings},
     system::IconSource,
     theme::{Theme, tabular_digits},
     ui::{
         components::{
-            Button, ROW_HEIGHT, app_icon, control, icon, note, row, section_title, surface, switch,
-            time_stepper, tooltip,
+            Button, ROW_HEIGHT, app_icon, control, group_apps, icon, note, row, section_title,
+            surface, switch, time_stepper, tooltip,
         },
         preferences::{self, Tab},
     },
@@ -29,6 +31,8 @@ const QUIET_MINUTES: u32 = 10;
 /// that the list continues.
 const VISIBLE_ROWS: f32 = 5.5;
 const COLUMNS: u16 = 3;
+/// The space on the left of an app, because the apps belong to the line above.
+const APP_INSET: Pixels = px(28.);
 
 /// Returns the quarter of an hour that is the nearest to the time in one hour.
 pub(super) fn first_end(now: Time) -> Time {
@@ -39,6 +43,28 @@ pub(super) fn first_end(now: Time) -> Time {
 }
 
 impl Panel {
+    /// The session that ended with the last run of the app.
+    pub(super) fn last_session(&self, theme: &Theme, cx: &Context<Self>) -> Option<Div> {
+        let awake = self.awake.read(cx);
+        let session = awake.interrupted()?;
+        let until = describe(&session.until);
+        let time = match session.until {
+            Until::Time(end) => {
+                let wait = end.duration_since(awake.observation().now.timestamp());
+                let wait = note(format!("in {}", duration(wait)), theme);
+                Some(wait.flex_none().font_features(tabular_digits()))
+            }
+            _ => None,
+        };
+        let awake = self.awake.clone();
+        let row = row("continue", format!("Continue: {until}"), theme)
+            .on_click(move |_, _, cx| awake.update(cx, Awake::continue_session))
+            .child(icon(Icon::History, theme.accent))
+            .child(div().flex_1().min_w_0().truncate().child(until))
+            .children(time);
+        Some(section("Continue the last session").child(surface(theme).p_1().child(row)))
+    }
+
     /// The sessions with a fixed length.
     pub(super) fn durations(&self, theme: &Theme, cx: &Context<Self>) -> Div {
         let settings = cx.global::<Settings>();
@@ -146,7 +172,8 @@ impl Panel {
             ));
         let quiet_row = work_row("This Mac has little work", is_quiet, Icon::Gauge, theme)
             .tooltip(tooltip(format!(
-                "The processors have little to do for {QUIET_MINUTES} min"
+                "For {QUIET_MINUTES} min: {}",
+                Load::quiet_limits()
             )))
             .on_click(self.start(quiet, is_quiet))
             .child(note(format!("for {QUIET_MINUTES} min"), theme));
@@ -202,29 +229,29 @@ impl Panel {
     /// Lists the running apps.
     fn apps(&self, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let awake = self.awake.read(cx);
-        let apps = awake.apps_in_dock();
+        let apps = awake.visible_apps();
         let until = awake.session().map(|session| session.until.clone());
-        let rows = apps.into_iter().map(|app| {
+        let rows = apps.into_iter().map(|RunningApp { app, place }| {
             let source = IconSource::App(app.identifier.clone());
             let image = self.icons.update(cx, |icons, cx| icons.icon(source, cx));
             let end = Until::AppQuits(app.clone());
             let is_current = until.as_ref() == Some(&end);
-            row(
+            let row = row(
                 SharedString::from(app.identifier),
                 format!("Until {} quits", app.name),
                 theme,
             )
-            .pl(px(28.))
+            .pl(APP_INSET)
             .aria_toggled(Toggled::from(is_current))
             .on_click(self.start(end, is_current))
             .child(app_icon(image, Icon::Window, theme))
             .child(div().flex_1().min_w_0().truncate().child(app.name))
             .when(is_current, |this| {
                 this.child(icon(Icon::Check, theme.accent))
-            })
-            .into_any_element()
+            });
+            (place, row.into_any_element())
         });
-        list("apps", rows.collect())
+        list("apps", group_apps(rows, APP_INSET, theme))
     }
 
     /// Returns a handler that starts a session. A click on the current session

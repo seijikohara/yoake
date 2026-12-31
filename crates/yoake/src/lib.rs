@@ -59,7 +59,8 @@ pub fn run() {
         cx.on_action(|_: &ShowSettings, cx| preferences::show(cx));
         windows::follow_open_windows(cx);
         let history = settings::load_history();
-        let awake = cx.new(|cx| Awake::new(Box::<ThisMac>::default(), history, cx));
+        let last_run = settings::load_unfinished();
+        let awake = cx.new(|cx| Awake::new(Box::<ThisMac>::default(), history, last_run, cx));
         Awake::share(awake.clone(), cx);
         follow_notices(&awake, cx);
         menu_bar::init(&awake, cx);

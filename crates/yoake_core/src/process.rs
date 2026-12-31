@@ -28,7 +28,8 @@ pub struct Process {
     /// The file name of the executable.
     pub name: String,
     /// The arguments, starting with the name of the program as the user entered
-    /// it. The list is empty if macOS does not allow to read it.
+    /// it. The list is empty if macOS does not allow to read it. For [`SUDO`], the
+    /// second argument is only the name of the command.
     pub arguments: Vec<String>,
     /// The current folder.
     pub folder: Option<PathBuf>,
@@ -50,9 +51,21 @@ pub struct App {
 pub struct RunningApp {
     /// The app.
     pub app: App,
-    /// Whether the app has an icon in the Dock. An app can hide its icon while it
+    /// Where the user finds the app. An app can hide its icon in the Dock while it
     /// runs, for example after the user closed its last window.
-    pub is_in_dock: bool,
+    pub place: Place,
+}
+
+/// The place where the user finds a running app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Place {
+    /// The app has an icon in the Dock.
+    Dock,
+    /// The app has no icon in the Dock, but it can show an icon in the menu bar.
+    MenuBar,
+    /// The user does not see the app, for example a part of macOS or a helper of
+    /// another app.
+    Background,
 }
 
 /// The largest number of words in a title. Three words are necessary for
@@ -132,6 +145,49 @@ const MODULE_OPTION: &str = "-m";
 /// The file extensions of scripts. A title such as `npm run build` lacks them.
 const SCRIPT_EXTENSIONS: [&str; 8] = ["cjs", "js", "mjs", "php", "pl", "py", "rb", "sh"];
 
+/// The folders in which package managers install code. The next part of the path
+/// is the name of the package.
+const PACKAGE_FOLDERS: [&str; 4] = ["dist-packages", "gems", "node_modules", "site-packages"];
+/// The names of scripts that start a package. Only the name of the package
+/// identifies the program.
+const ENTRY_SCRIPTS: [&str; 4] = ["__main__", "cli", "index", "main"];
+
+/// The program that runs Java code.
+const JAVA: &str = "java";
+/// The options of Java before a separate value.
+const JAVA_VALUE_OPTIONS: [&str; 14] = [
+    "-classpath",
+    "-cp",
+    "-p",
+    "--add-exports",
+    "--add-modules",
+    "--add-opens",
+    "--add-reads",
+    "--class-path",
+    "--enable-native-access",
+    "--limit-modules",
+    "--module-path",
+    "--patch-module",
+    "--source",
+    "--upgrade-module-path",
+];
+/// The options of Java before the name of a module with its main class.
+const JAVA_MODULE_OPTIONS: [&str; 2] = ["-m", "--module"];
+/// The extension of a file with source code. Java also runs such a file.
+const JAVA_SOURCE_EXTENSION: &str = ".java";
+/// The extensions of the archives that the option `-jar` accepts.
+const JAVA_ARCHIVE_EXTENSIONS: [&str; 2] = [".jar", ".war"];
+/// The archives and the main classes that belong to a command with another name.
+const JAVA_COMMANDS: [(&str, &str); 7] = [
+    ("gradle-gradle-cli-main", "gradle"),
+    ("gradle-launcher", "gradle"),
+    ("gradle-wrapper", "gradle"),
+    ("org.gradle.launcher.GradleMain", "gradle"),
+    ("org.gradle.wrapper.GradleWrapperMain", "gradle"),
+    ("org.apache.maven.wrapper.MavenWrapperMain", "mvn"),
+    ("org.codehaus.plexus.classworlds.launcher.Launcher", "mvn"),
+];
+
 /// Programs that run until the user quits them.
 const ENDLESS_PROGRAMS: &[&str] = &[
     // Terminal multiplexers.
@@ -193,6 +249,9 @@ const ENDLESS_PROGRAMS: &[&str] = &[
     "cat",
     "tee",
 ];
+/// The program that runs a command with administrator rights. macOS hides the
+/// arguments of the command from other users.
+pub const SUDO: &str = "sudo";
 /// The start of the name of a service that some shells start for their prompt.
 const PROMPT_SERVICE: &str = "gitstatusd";
 
@@ -291,6 +350,12 @@ impl Process {
 
         let program = program_name(first);
         let texts = |start| self.arguments.iter().skip(start).map(String::as_str);
+        if program == JAVA {
+            return match java_command(&self.arguments) {
+                Some((command, start)) => (command, texts(start).collect()),
+                None => (program, Vec::new()),
+            };
+        }
         match Interpreter::named(&program).map(|interpreter| interpreter.input(&self.arguments)) {
             None => (program, texts(1).collect()),
             Some(Input::Script(index)) => match command_of_script(&self.arguments[index]) {
@@ -314,6 +379,10 @@ impl Process {
 
     /// Returns whether the process probably ends without an action of the user.
     fn ends_on_its_own(&self) -> bool {
+        if self.name == SUDO {
+            let command = self.arguments.get(1).map(|name| program_name(name));
+            return command.is_some_and(|command| ends_with_sudo(&command));
+        }
         let is_prompt = self.interpreter().is_some_and(|interpreter| {
             matches!(interpreter.input(&self.arguments), Input::Terminal)
         });
@@ -325,9 +394,27 @@ impl Process {
     }
 
     fn interpreter(&self) -> Option<&'static Interpreter> {
-        let first = self.arguments.first().unwrap_or(&self.name);
-        Interpreter::named(&program_name(first))
+        Interpreter::named(&self.first_name())
     }
+
+    /// Returns the name of the interpreter that runs the program, for example
+    /// `python3`. The name of its executable can be different.
+    pub(crate) fn interpreter_name(&self) -> Option<String> {
+        self.interpreter().map(|_| self.first_name())
+    }
+
+    /// Returns the name of the program in the first argument.
+    fn first_name(&self) -> String {
+        program_name(self.arguments.first().unwrap_or(&self.name))
+    }
+}
+
+/// Returns whether a command with hidden arguments probably ends without an
+/// action of the user.
+fn ends_with_sudo(command: &str) -> bool {
+    let is_shell = Interpreter::named(command).is_some_and(|interpreter| interpreter.is_shell);
+    // A shell and `ssh` can run a script or wait for the user.
+    !is_shell && command != "ssh" && !ENDLESS_PROGRAMS.contains(&command)
 }
 
 /// Finds the commands that a user probably waits for.
@@ -365,30 +452,125 @@ fn program_name(path: &str) -> String {
 /// Returns the name of the command that a script implements.
 ///
 /// Returns `None` if the user probably entered the name of the interpreter, for
-/// example `python3 train.py`.
+/// example `python3 train.py`. The result is also `None` if the name in an
+/// installed package can contain a password.
 fn command_of_script(path: &str) -> Option<String> {
     let script = Path::new(path);
+    let package = package_of_script(path);
     let is_in_command_folder = script
         .parent()
         .and_then(Path::file_name)
         .is_some_and(|folder| folder == "bin" || folder == ".bin");
-    let is_command = is_in_command_folder || (path.contains('/') && script.extension().is_none());
+    let is_command = is_in_command_folder
+        || package.is_some()
+        || (path.contains('/') && script.extension().is_none());
     let name = file_name(path);
     let stem = name
         .rsplit_once('.')
         .filter(|(_, extension)| SCRIPT_EXTENSIONS.contains(extension))
         .map_or(name, |(stem, _)| stem);
-    // The script of npm has the name `npm-cli.js`.
-    is_command.then(|| stem.strip_suffix("-cli").unwrap_or(stem).to_owned())
+    match package {
+        Some(package) if ENTRY_SCRIPTS.contains(&stem) => title_word(without_version(package)),
+        Some(_) => title_word(without_cli(stem)),
+        None => is_command.then(|| without_cli(stem).to_owned()),
+    }
+}
+
+/// Returns the name of the innermost installed package that contains a script.
+fn package_of_script(path: &str) -> Option<&str> {
+    let mut inner = [None; 2];
+    for part in path.rsplit('/').skip(1) {
+        if PACKAGE_FOLDERS.contains(&part) {
+            // The first part of a name such as `@biomejs/biome` is the publisher.
+            let [first, second] = inner;
+            let package = first
+                .filter(|name: &&str| !name.starts_with('@'))
+                .or(second);
+            return package.filter(|name| !name.starts_with('.'));
+        }
+        inner = [Some(part), inner[0]];
+    }
+    None
+}
+
+/// Returns the command that a Java program implements, and the position of its
+/// first argument.
+///
+/// Returns `None` if the name is not certain or if it can contain a password.
+fn java_command(arguments: &[String]) -> Option<(String, usize)> {
+    let mut options = arguments.iter().enumerate().skip(1);
+    let mut is_archive = false;
+    let (index, code) = loop {
+        let (index, option) = options.next()?;
+        let option = option.as_str();
+        if JAVA_MODULE_OPTIONS.contains(&option) {
+            let (index, module) = options.next()?;
+            break (index, module.as_str());
+        }
+        if let Some((name, module)) = option.split_once('=')
+            && JAVA_MODULE_OPTIONS.contains(&name)
+        {
+            break (index, module);
+        }
+        if JAVA_VALUE_OPTIONS.contains(&option) {
+            options.next();
+        } else if option == "-jar" {
+            is_archive = true;
+        } else if option.starts_with('@') {
+            // The file can contain the name of the program.
+            return None;
+        } else if !option.starts_with('-') {
+            break (index, option);
+        }
+    };
+    if has_password(code) {
+        return None;
+    }
+    if !is_archive && code.ends_with(JAVA_SOURCE_EXTENSION) {
+        return Some((JAVA.to_owned(), index));
+    }
+    let file = file_name(code);
+    let (name, short_name) = if is_archive {
+        let stem = JAVA_ARCHIVE_EXTENSIONS
+            .iter()
+            .find_map(|extension| file.strip_suffix(extension))
+            .unwrap_or(file);
+        let name = without_version(stem);
+        (name, without_cli(name))
+    } else {
+        (file, file.rsplit('.').next().unwrap_or(file))
+    };
+    let command = JAVA_COMMANDS
+        .iter()
+        .find(|(code, _)| *code == name)
+        .map_or_else(
+            || title_word(short_name),
+            |(_, command)| Some((*command).to_owned()),
+        )?;
+    Some((command, index + 1))
+}
+
+/// Removes the end of a name such as `npm-cli`.
+fn without_cli(name: &str) -> &str {
+    name.strip_suffix("-cli").unwrap_or(name)
+}
+
+/// Removes the version from a name such as `app-1.4.2-SNAPSHOT`.
+fn without_version(name: &str) -> &str {
+    let is_version = |text: &str| {
+        let number = text.split('-').next().unwrap_or(text);
+        number.starts_with(|character: char| character.is_ascii_digit()) && number.contains('.')
+    };
+    name.match_indices('-')
+        .find(|(index, _)| is_version(&name[index + 1..]))
+        .map_or(name, |(index, _)| &name[..index])
 }
 
 /// Returns an argument for a title. Returns `None` for an option and for an
 /// argument that can contain a password.
 fn title_word(argument: &str) -> Option<String> {
-    let has_password = argument.contains('=')
-        || argument.contains("://")
-        || (argument.contains('@') && argument.contains(':'));
-    if argument.starts_with('-') || argument.contains(char::is_whitespace) || has_password {
+    if argument.starts_with('-') || argument.contains(char::is_whitespace) || has_password(argument)
+    {
         return None;
     }
     let word = file_name(argument);
@@ -398,6 +580,13 @@ fn title_word(argument: &str) -> Option<String> {
         && word.contains(|character: char| character.is_ascii_digit())
         && word.contains(char::is_alphabetic);
     (length > 0 && length <= LONGEST_WORD && !is_like_key).then(|| word.to_owned())
+}
+
+/// Returns whether an argument has a form that often contains a password.
+fn has_password(argument: &str) -> bool {
+    argument.contains('=')
+        || argument.contains("://")
+        || (argument.contains('@') && argument.contains(':'))
 }
 
 /// Returns the last part of a path, or the text if it has no such part.
@@ -519,6 +708,101 @@ mod tests {
     }
 
     #[test]
+    fn a_program_in_java_has_the_name_of_its_code() {
+        for (command, expected) in [
+            ("java -jar /opt/tools/plantuml.jar -tsvg", "plantuml"),
+            ("java -jar -Xmx1g app-1.4.2-SNAPSHOT.jar serve", "app serve"),
+            (
+                "java -jar /x/openapi-generator-cli-7.0.1.jar list",
+                "openapi-generator list",
+            ),
+            ("java -jar mp3-2-wav.jar", "mp3-2-wav"),
+            (
+                "/usr/bin/java -Dx=y -cp /x/a.jar com.example.Main all",
+                "Main all",
+            ),
+            (
+                "java --module-path mods -m com.app/com.app.Server 80",
+                "Server 80",
+            ),
+            ("java --module=com.app/com.app.Server", "Server"),
+            ("java --source 25 Hello.java Ada", "java Hello.java Ada"),
+            (
+                "java -Xmx64m -cp /x/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain build",
+                "gradle build",
+            ),
+            (
+                "java -jar /x/gradle/wrapper/gradle-wrapper.jar build",
+                "gradle build",
+            ),
+            (
+                "java -jar /x/lib/gradle-gradle-cli-main-9.2.0.jar test",
+                "gradle test",
+            ),
+            (
+                "java -cp /x/boot/plexus-classworlds-2.8.0.jar -Dmaven.home=/x \
+                 org.codehaus.plexus.classworlds.launcher.Launcher clean install",
+                "mvn clean install",
+            ),
+            // The daemon of Gradle waits for the next build.
+            (
+                "java -cp /x org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.2.0",
+                "GradleDaemon 9.2.0",
+            ),
+        ] {
+            let command = command.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert_eq!(title(&command), expected, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_is_not_certain_does_not_appear() {
+        for command in [
+            "java",
+            "java -version",
+            "java -cp",
+            // A file contains the options and possibly the name of the class.
+            "java @options hunter2",
+            "java -jar AKIAIOSFODNN7EXAMPLE.jar all",
+            "java com.example.AKIAIOSFODNN7EXAMPLE all",
+            "java user:password@host all",
+            "java TOKEN=hunter2 all",
+            "java -m TOKEN=hunter2 all",
+            "java -jar TOKEN=hunter2 all",
+            "java https://user:password@host/a.jar all",
+            "java com.example.ANameWithMoreThanTwentyFourCharacters all",
+        ] {
+            assert_eq!(title(command), "java", "{command}");
+        }
+        let title = title("node /x/node_modules/AKIAIOSFODNN7EXAMPLE/index.js");
+        assert_eq!(title, "node index.js");
+    }
+
+    #[test]
+    fn a_script_in_a_package_has_the_name_of_its_command() {
+        for (command, expected) in [
+            ("node /x/node_modules/typescript/lib/tsc.js -b", "tsc"),
+            (
+                "node /x/node_modules/serve/build/main.js public",
+                "serve public",
+            ),
+            (
+                "node /x/node_modules/@biomejs/biome/index.js check",
+                "biome check",
+            ),
+            ("node /x/node_modules/a/node_modules/b/index.js", "b"),
+            (
+                "python3 /x/site-packages/pytest/__main__.py tests",
+                "pytest tests",
+            ),
+            ("ruby /x/gems/rubocop-1.80.2/lib/main.rb app", "rubocop app"),
+            ("node dist/index.js", "node index.js"),
+        ] {
+            assert_eq!(title(command), expected, "{command}");
+        }
+    }
+
+    #[test]
     fn a_program_can_set_its_own_title() {
         let title = |first| process(1, 0, &[first, "rest"]).title();
         assert_eq!(title("npm run build"), "npm run build");
@@ -555,6 +839,8 @@ mod tests {
             "claude",
             "codex",
             "node /opt/homebrew/bin/npm run build",
+            "java -jar app.jar",
+            "java",
             "/bin/bash ./build.sh",
             "bash -c make",
             "python3 train.py",
@@ -594,6 +880,32 @@ mod tests {
             "/x/gitstatusd-darwin-arm64 -G v1",
         ] {
             assert!(!is_suggested(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn suggests_a_command_with_sudo_after_its_start() {
+        for (arguments, expected) in [
+            (&["sudo", "make"] as &[_], Some("sudo make")),
+            // The name of an installer such as npm is not visible.
+            (&["sudo", "node"], Some("sudo node")),
+            (&["sudo", "AKIAIOSFODNN7EXAM"], Some("sudo")),
+            // The user still enters the password.
+            (&["sudo"], None),
+            (&["sudo", "zsh"], None),
+            (&["sudo", "vim"], None),
+            (&["sudo", "ssh"], None),
+        ] {
+            let command = Process {
+                name: "sudo".to_owned(),
+                ..process(101, SHELL, arguments)
+            };
+            let processes = [process(SHELL, 1, &["-zsh"]), command];
+            let titles: Vec<_> = suggestions(&processes)
+                .into_iter()
+                .map(Process::title)
+                .collect();
+            assert_eq!(titles, Vec::from_iter(expected), "{arguments:?}");
         }
     }
 

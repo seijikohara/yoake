@@ -47,14 +47,27 @@ pub fn show_earlier_instance() -> bool {
 /// Returns the time since the start of the Mac, including its sleep. A change of
 /// the clock has no effect on it.
 pub fn uptime() -> SignedDuration {
+    // `Instant` does not continue during the sleep of the Mac.
+    read_clock(libc::CLOCK_MONOTONIC)
+}
+
+/// Returns the time that the Mac slept since its start. The result differs by some
+/// microseconds between two calls, because the function reads two clocks.
+pub fn sleep_time() -> SignedDuration {
+    // Only the first clock continues during the sleep of the Mac. macOS never adjusts
+    // either of them.
+    read_clock(libc::CLOCK_MONOTONIC_RAW) - read_clock(libc::CLOCK_UPTIME_RAW)
+}
+
+/// Reads a clock that the system headers define.
+fn read_clock(clock: libc::clockid_t) -> SignedDuration {
     let mut time = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
     };
-    // `Instant` does not continue during the sleep of the Mac.
     // SAFETY: The pointer refers to a local variable. The function fails only for
     // an invalid pointer or an unknown clock.
-    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut time) };
+    unsafe { libc::clock_gettime(clock, &raw mut time) };
     SignedDuration::new(time.tv_sec, time.tv_nsec as i32)
 }
 
@@ -85,6 +98,17 @@ mod tests {
         assert!(
             increase <= elapsed + Duration::from_millis(5),
             "{increase:?}"
+        );
+    }
+
+    #[test]
+    fn the_sleep_time_stays_the_same_while_the_mac_works() {
+        let before = sleep_time();
+        sleep(Duration::from_millis(50));
+        let difference = sleep_time() - before;
+        assert!(
+            difference.abs() < SignedDuration::from_millis(10),
+            "{difference:?}"
         );
     }
 

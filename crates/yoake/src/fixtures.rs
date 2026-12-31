@@ -5,8 +5,9 @@ use std::{any::Any, cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 use gpui::{App, AppContext as _, Entity};
 use jiff::{SignedDuration, Timestamp, ToSpan as _, ZonedDateTime, civil::date, tz::TimeZone};
 use yoake_core::{
-    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Power, PowerSource, Process,
-    ProcessId, Record, Rule, RunningApp, Schedule, Screen, Until,
+    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Entry, Load, Place, Power,
+    PowerSource, Process, ProcessId, Record, Rule, RuleRecord, RunningApp, Schedule, Screen,
+    Unfinished, Until,
 };
 use yoake_macos::{AppIcon, Error, SleepTimers};
 
@@ -21,11 +22,12 @@ use crate::{
 pub struct MacState {
     pub now: ZonedDateTime,
     pub uptime: SignedDuration,
+    pub sleep_time: SignedDuration,
     pub power: Power,
     pub processes: Vec<Process>,
     pub apps: Vec<RunningApp>,
     pub external_displays: usize,
-    pub load: Option<f32>,
+    pub load: Option<Load>,
     pub assertions: Vec<Assertion>,
     /// The requests of the app that macOS currently follows.
     pub requests: Vec<Screen>,
@@ -78,6 +80,10 @@ impl System for FakeMac {
         self.0.borrow().uptime
     }
 
+    fn sleep_time(&self) -> SignedDuration {
+        self.0.borrow().sleep_time
+    }
+
     fn power(&self) -> Power {
         self.0.borrow().power
     }
@@ -94,7 +100,7 @@ impl System for FakeMac {
         self.0.borrow().external_displays
     }
 
-    fn load(&mut self) -> Option<f32> {
+    fn load(&mut self) -> Option<Load> {
         self.0.borrow().load
     }
 
@@ -146,6 +152,7 @@ impl FakeMac {
         let state = MacState {
             now: now(),
             uptime: SignedDuration::from_hours(30),
+            sleep_time: SignedDuration::from_hours(12),
             power: Power {
                 source: PowerSource::Adapter,
                 charge: Some(86),
@@ -154,7 +161,11 @@ impl FakeMac {
             processes: processes(),
             apps: apps(),
             external_displays: 1,
-            load: Some(0.4),
+            load: Some(Load {
+                processors: 0.4,
+                cores: 4.,
+                ..Load::default()
+            }),
             assertions: assertions(),
             requests: Vec::new(),
             reasons: Vec::new(),
@@ -179,6 +190,7 @@ impl FakeMac {
     /// Lets the Mac sleep for some time. The app learns that the Mac works again.
     pub fn sleep_for(&self, duration: SignedDuration) {
         self.advance(duration);
+        self.0.borrow_mut().sleep_time += duration;
         self.report_change();
     }
 
@@ -198,7 +210,13 @@ impl FakeMac {
 
     /// Creates the state of the app on this Mac.
     pub fn awake(&self, cx: &mut App) -> Entity<Awake> {
-        let awake = cx.new(|cx| Awake::new(Box::new(self.clone()), history(), cx));
+        self.awake_after(None, cx)
+    }
+
+    /// Creates the state of the app after an earlier run.
+    pub fn awake_after(&self, last_run: Option<Unfinished>, cx: &mut App) -> Entity<Awake> {
+        let system = Box::new(self.clone());
+        let awake = cx.new(|cx| Awake::new(system, history(), last_run, cx));
         Awake::share(awake.clone(), cx);
         awake
     }
@@ -296,16 +314,18 @@ pub fn processes() -> Vec<Process> {
 
 pub fn apps() -> Vec<RunningApp> {
     [
-        ("com.apple.FinalCut", "Final Cut Pro"),
-        ("com.apple.Safari", "Safari"),
-        ("com.apple.dt.Xcode", "Xcode"),
+        ("com.apple.FinalCut", "Final Cut Pro", Place::Dock),
+        ("com.apple.Safari", "Safari", Place::Dock),
+        ("com.apple.dt.Xcode", "Xcode", Place::Dock),
+        ("com.example.Beacon", "Beacon", Place::MenuBar),
+        ("com.example.Helper", "Helper", Place::Background),
     ]
-    .map(|(identifier, name)| RunningApp {
+    .map(|(identifier, name, place)| RunningApp {
         app: yoake_core::App {
             identifier: identifier.to_owned(),
             name: name.to_owned(),
         },
-        is_in_dock: true,
+        place,
     })
     .to_vec()
 }
@@ -376,13 +396,27 @@ pub fn rules() -> Vec<Rule> {
     ]
 }
 
+/// Returns the periods of the last days in which the app kept the Mac awake.
+pub fn history() -> Vec<Entry> {
+    let mut history: Vec<_> = sessions().into_iter().map(Entry::Session).collect();
+    let rule = RuleRecord {
+        condition: rules().swap_remove(0).condition,
+        started_at: ago(SignedDuration::from_mins(9 * 60 + 20)),
+        ended_at: ago(SignedDuration::from_mins(5 * 60 + 40)),
+        reason: EndReason::Completed,
+    };
+    history.insert(1, Entry::Rule(rule));
+    history
+}
+
 /// Returns sessions of the last days.
-pub fn history() -> Vec<Record> {
+pub fn sessions() -> Vec<Record> {
     let record =
         |until, start: SignedDuration, length: SignedDuration, reason, afterwards| Record {
             until,
             started_at: ago(start),
             ended_at: ago(start - length),
+            sleeps: Vec::new(),
             reason,
             afterwards,
         };

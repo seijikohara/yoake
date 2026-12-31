@@ -8,7 +8,7 @@ use gpui::{
 };
 use jiff::{SignedDuration, civil::time};
 use yoake_core::{
-    Afterwards, Condition, Days, EndReason, PowerSource, Rule, Schedule, Screen, Until,
+    Afterwards, Condition, Days, EndReason, PowerSource, Rule, Schedule, Screen, Unfinished, Until,
 };
 use yoake_macos::{ItemPosition, LoginItemStatus};
 
@@ -114,6 +114,29 @@ fn one_click_starts_a_session(cx: &mut TestAppContext) {
     click("No end", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until you stop it"));
     assert!(cx.debug_bounds("Add 30 min").is_none());
+}
+
+#[gpui::test]
+fn one_click_continues_the_last_session(cx: &mut TestAppContext) {
+    let (mac, awake) = cx.update(|cx| init(Settings::default(), cx));
+    let last_run = awake.update(cx, |awake, cx| {
+        awake.start_for(Some(60), cx);
+        Unfinished {
+            session: awake.session().cloned(),
+            rules: Vec::new(),
+            seen_at: mac.0.borrow().now.timestamp(),
+        }
+    });
+    drop(awake);
+    mac.advance(SignedDuration::from_mins(20));
+    let awake = cx.update(|cx| mac.awake_after(Some(last_run), cx));
+    let (_, cx) = open(PANEL, Panel::new, cx);
+    assert_eq!(end(&awake, cx), None);
+    // The section is the first one, so its control is also the first in the order.
+    cx.simulate_keystrokes("tab");
+    press("enter", cx);
+    assert_eq!(end(&awake, cx).as_deref(), Some("Until 23:48"));
+    assert!(cx.debug_bounds("Continue: Until 23:48").is_none());
 }
 
 #[gpui::test]
@@ -280,6 +303,11 @@ fn the_mac_waits_for_an_app_or_little_work(cx: &mut TestAppContext) {
     click("An app quits", cx);
     click("Until Safari quits", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until Safari quits"));
+    let dock = cx.debug_bounds("Until Xcode quits").unwrap();
+    let menu_bar = cx.debug_bounds("Until Beacon quits").unwrap();
+    // The heading of the apps outside the Dock is between both lines.
+    assert!(menu_bar.top() > dock.bottom());
+    assert!(cx.debug_bounds("Until Helper quits").is_none());
     click("An app quits", cx);
     assert!(cx.debug_bounds("Until Safari quits").is_none());
 
@@ -587,6 +615,16 @@ fn the_editor_offers_every_condition(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_editor_lists_the_apps_in_the_menu_bar(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
+    click("Add rule", cx);
+    let dock = cx.debug_bounds("Xcode").unwrap();
+    let menu_bar = cx.debug_bounds("Beacon").unwrap();
+    assert!(menu_bar.top() > dock.bottom());
+    assert!(cx.debug_bounds("Helper").is_none());
+}
+
+#[gpui::test]
 fn an_edited_rule_keeps_its_identity(cx: &mut TestAppContext) {
     let (_, _, _, cx) = open_settings(Tab::Rules, fixtures::settings(), cx);
     click("Edit: While ffmpeg runs", cx);
@@ -631,7 +669,7 @@ fn the_battery_page_protects_the_battery(cx: &mut TestAppContext) {
     assert_eq!(settings(cx).guard.minimum_charge, Some(50));
     awake.read_with(cx, |awake, _| {
         assert!(!awake.is_awake());
-        assert!(matches!(awake.history()[0].reason, EndReason::Battery(_)));
+        assert!(matches!(awake.history()[0].reason(), EndReason::Battery(_)));
     });
 
     click("Off", cx);
@@ -662,7 +700,7 @@ fn the_history_contains_the_stopped_session(cx: &mut TestAppContext) {
     mac.advance(SignedDuration::from_mins(20));
     click("Stop", cx);
     let record = awake.read_with(cx, |awake, _| awake.history()[0].clone());
-    assert_eq!(record.reason, EndReason::Stopped);
-    let length = record.ended_at.duration_since(record.started_at);
+    assert_eq!(record.reason(), EndReason::Stopped);
+    let length = record.ended_at().duration_since(record.started_at());
     assert_eq!(length, SignedDuration::from_mins(20));
 }
