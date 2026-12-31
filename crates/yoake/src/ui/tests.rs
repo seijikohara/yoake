@@ -1,6 +1,6 @@
 //! Tests of the windows with simulated input.
 
-use std::rc::Rc;
+use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
     Action, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render,
@@ -39,6 +39,7 @@ const PANEL: Size<Pixels> = size(px(340.), px(1_000.));
 fn init(settings: Settings, cx: &mut App) -> (FakeMac, Entity<Awake>) {
     gpui_kit::init(cx);
     theme::init(cx);
+    cx.set_reduce_motion(true);
     cx.set_global(settings);
     actions::init(cx);
     let mac = FakeMac::new();
@@ -405,6 +406,43 @@ fn the_tab_key_reaches_every_control(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_window_of_the_panel_has_the_height_of_its_content(cx: &mut TestAppContext) {
+    /// The space below the commands at the lower edge.
+    const PADDING: Pixels = px(8.);
+    cx.update(|cx| {
+        init(Settings::default(), cx);
+        panel::open(
+            ItemPosition {
+                display: 1,
+                x: 900.,
+                y: 24.,
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let window = cx.windows()[0];
+    let cx = VisualTestContext::from_window(window, cx).into_mut();
+    let height = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        let end = control("Quit Yoake", cx).unwrap().bottom() + PADDING;
+        let height = cx.update(|window, cx| {
+            // The window of a test does not report its new size.
+            window.bounds_changed(cx);
+            window.viewport_size().height
+        });
+        assert_eq!(height, end.ceil());
+        height
+    };
+    let closed = height(cx);
+    click("An app quits", cx);
+    let open = height(cx);
+    assert!(open > closed);
+    click("An app quits", cx);
+    assert_eq!(height(cx), closed);
+}
+
+#[gpui_kit::test]
 fn the_escape_key_closes_the_panel(cx: &mut TestAppContext) {
     let awake = cx.update(|cx| {
         let (_, awake) = init(Settings::default(), cx);
@@ -463,6 +501,9 @@ fn a_low_display_shows_the_sky_and_the_commands(cx: &mut TestAppContext) {
 }
 
 // The settings
+
+/// The time that a dialog needs to disappear.
+const DIALOG_TIME: Duration = Duration::from_secs(1);
 
 fn open_settings(
     tab: Tab,
@@ -763,7 +804,9 @@ fn the_app_asks_before_it_clears_the_history(cx: &mut TestAppContext) {
     let count = |cx: &VisualTestContext| awake.read_with(cx, |awake, _| awake.history().len());
     for (answer, remaining) in [("Cancel", fixtures::history().len()), ("Clear history", 0)] {
         click("Clear history", cx);
-        cx.simulate_prompt_answer(answer);
+        // The dialog is in front of the page.
+        click(answer, cx);
+        cx.executor().advance_clock(DIALOG_TIME);
         cx.run_until_parked();
         assert_eq!(count(cx), remaining);
     }

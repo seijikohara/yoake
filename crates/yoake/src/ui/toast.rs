@@ -57,6 +57,8 @@ impl Waiting {
 
 impl Global for Current {}
 
+/// A message in a window of its own. The library shows its notifications only
+/// inside a window, and a message of Yoake also appears without an open window.
 pub struct Toast {
     message: SharedString,
     /// Whether the message has a button that cancels the sleep.
@@ -218,8 +220,6 @@ impl Render for Toast {
                 cx.defer(dismiss_sleep_countdown);
             })
             .child(
-                // The library shows its notifications only inside a window. A message
-                // of Yoake appears while no window is open.
                 div()
                     .bg(theme.popover)
                     .border_1()

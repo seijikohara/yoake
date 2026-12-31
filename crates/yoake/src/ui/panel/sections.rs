@@ -1,10 +1,11 @@
 //! The controls below the sky.
 
 use gpui_kit::{
-    AnyElement, App, Context, Div, Hsla, Pixels, SharedString, Stateful,
+    AnyElement, App, Context, Div, Hsla, Pixels, SharedString,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
+        scroll::ScrollableElement as _,
     },
     div,
     prelude::*,
@@ -234,7 +235,7 @@ impl Panel {
     }
 
     /// Lists the running apps.
-    fn apps(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn apps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let awake = self.awake.read(cx);
         let apps = awake.visible_apps();
         let until = awake.session().map(|session| session.until.clone());
@@ -425,14 +426,17 @@ fn state_icon(is_current: bool, symbol: IconName, color: Hsla, cx: &App) -> Icon
 }
 
 /// Creates a list that scrolls if it has many lines.
-fn list(id: &'static str, rows: Vec<AnyElement>) -> Stateful<Div> {
+fn list(id: &'static str, rows: Vec<AnyElement>) -> impl IntoElement {
     let height: Pixels = ROW_HEIGHT * VISIBLE_ROWS;
     div()
-        .id(id)
         .flex()
         .flex_col()
+        .flex_none()
+        // The scroll area would otherwise fill the parent.
+        .h_auto()
         .max_h(height)
-        .overflow_y_scroll()
+        .overflow_y_scrollbar()
+        .id(id)
         .children(rows)
 }
 

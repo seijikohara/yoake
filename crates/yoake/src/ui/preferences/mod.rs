@@ -12,6 +12,7 @@ use gpui_kit::{
     SharedString, Size, Subscription, Window,
     component::{
         ActiveTheme as _, Icon, h_flex,
+        scroll::ScrollableElement as _,
         tab::{Tab as TabItem, TabBar},
     },
     div,
@@ -238,9 +239,9 @@ impl Render for Preferences {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page: AnyElement = match self.tab {
             Tab::General => self.general(cx).into_any_element(),
-            Tab::Rules => self.rules(cx).into_any_element(),
+            Tab::Rules => self.rules(cx),
             Tab::Battery => self.battery(cx).into_any_element(),
-            Tab::History => self.history(cx).into_any_element(),
+            Tab::History => self.history(cx),
         };
         window_root(cx)
             .bg(cx.theme().background)
@@ -251,14 +252,17 @@ impl Render for Preferences {
             .child(self.tabs(cx))
             .child(
                 div()
-                    // Each page has its own scroll position.
-                    .id(SharedString::from(format!("page-{}", self.tab.label())))
+                    .id("page")
                     .role(Role::TabPanel)
                     .aria_label(self.tab.label())
+                    .flex()
+                    .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .child(page.into_any_element()),
+                    .overflow_y_scrollbar()
+                    // Each page has its own scroll position.
+                    .id(SharedString::from(format!("page-{}", self.tab.label())))
+                    .child(page),
             )
     }
 }

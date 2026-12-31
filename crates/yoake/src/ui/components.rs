@@ -8,6 +8,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
+        empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle},
         radio::{Radio, RadioGroup},
         switch::Switch,
         time_field::{TimeField, TimeFieldState},
@@ -23,7 +24,7 @@ use yoake_core::Place;
 use crate::{
     actions::{CloseWindow, Minimize, WINDOW_CONTEXT},
     assets::IconName,
-    theme::{BODY, CAPTION},
+    theme::{BODY, CAPTION, TITLE},
 };
 
 /// The version of the app. `script/bundle` passes the version of a published
@@ -227,6 +228,9 @@ pub fn time_field(label: &'static str, state: &Entity<TimeFieldState>) -> Statef
 }
 
 /// Creates the title of a group of controls.
+///
+/// The titles of the library are part of a larger component, and VoiceOver does
+/// not announce them as headings.
 pub fn section_title(title: impl Into<SharedString>) -> Stateful<Div> {
     let title = title.into();
     div()
@@ -239,6 +243,9 @@ pub fn section_title(title: impl Into<SharedString>) -> Stateful<Div> {
 }
 
 /// Creates the surface of a group on a window.
+///
+/// The group box of the library puts a space around and between its elements.
+/// The lines of the app reach both edges, and a border separates them.
 pub fn surface(cx: &App) -> Div {
     div()
         .flex()
@@ -301,4 +308,29 @@ pub fn group_apps(
         elements.push(row);
     }
     elements
+}
+
+/// Shows an explanation on a page without content.
+pub fn empty_page(
+    name: IconName,
+    title: &'static str,
+    explanation: &'static str,
+    cx: &App,
+) -> Empty {
+    let media = EmptyMedia::new().child(
+        Icon::new(name)
+            .size_8()
+            .text_color(cx.theme().muted_foreground),
+    );
+    let title = EmptyTitle::new()
+        .text_size(TITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title);
+    let explanation = EmptyDescription::new().text_size(BODY).child(explanation);
+    Empty::new().header(
+        EmptyHeader::new()
+            .media(media)
+            .title(title)
+            .description(explanation),
+    )
 }

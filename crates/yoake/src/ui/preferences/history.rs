@@ -1,17 +1,21 @@
 //! The ended sessions and the ended periods of rules.
 
 use gpui_kit::{
-    App, Context, Div, FontWeight, PromptLevel, Window, component::ActiveTheme as _, div,
-    prelude::*, relative,
+    AnyElement, App, Context, Div, FontWeight, Window,
+    component::{ActiveTheme as _, WindowExt as _, button::ButtonVariant},
+    div,
+    prelude::*,
+    relative,
 };
 use jiff::{SignedDuration, ZonedDateTime, tz::TimeZone};
 use yoake_core::{Afterwards, Entry, clock, duration, time_awake};
 
 use super::Preferences;
 use crate::{
+    assets::IconName,
     awake::{describe_end, describe_entry},
     theme::{TITLE, tabular_digits},
-    ui::components::{button, note, surface},
+    ui::components::{button, empty_page, note, surface},
 };
 
 /// The period of the total.
@@ -31,17 +35,19 @@ fn describe_start(start: &ZonedDateTime, now: &ZonedDateTime) -> String {
 }
 
 impl Preferences {
-    pub(super) fn history(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn history(&self, cx: &Context<Self>) -> AnyElement {
         let awake = self.awake.read(cx);
         let history = awake.history();
         let now = &awake.observation().now;
-        let page = div().flex().flex_col().gap_4().px_6().py_4();
         if history.is_empty() {
-            return page.px_8().gap_0().child("No history yet").child(note(
+            return empty_page(
+                IconName::RotateCcwClock,
+                "No history yet",
                 "A session appears here after its end, and also the time in which a rule kept \
                  this Mac awake.",
                 cx,
-            ));
+            )
+            .into_any_element();
         }
         let end = now.timestamp();
         let total = duration(time_awake(history, end - WEEK, end));
@@ -51,50 +57,57 @@ impl Preferences {
                 this.border_b_1().border_color(cx.theme().border)
             })
         });
-        page.child(
-            div()
-                .flex()
-                .items_center()
-                .px_3()
-                .child(
-                    div()
-                        .flex_1()
-                        .child(
-                            div()
-                                .text_size(TITLE)
-                                .line_height(relative(1.2))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .font_features(tabular_digits())
-                                .child(total),
-                        )
-                        .child(note("Sessions and rules in the last 7 days", cx)),
-                )
-                .child(
-                    button("clear-history", "Clear history")
-                        .outline()
-                        .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
-                ),
-        )
-        .child(surface(cx).children(entries))
+        div()
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap_4()
+            .px_6()
+            .py_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(
+                                div()
+                                    .text_size(TITLE)
+                                    .line_height(relative(1.2))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_features(tabular_digits())
+                                    .child(total),
+                            )
+                            .child(note("Sessions and rules in the last 7 days", cx)),
+                    )
+                    .child(
+                        button("clear-history", "Clear history")
+                            .outline()
+                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+                    ),
+            )
+            .child(surface(cx).children(entries))
+            .into_any_element()
     }
 
-    fn clear(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let answer = window.prompt(
-            PromptLevel::Warning,
-            "Clear the history?",
-            Some("You cannot restore it."),
-            &["Clear history", "Cancel"],
-            cx,
-        );
-        cx.spawn(async move |this, cx| {
-            if answer.await == Ok(0) {
-                // The window can close before the answer.
-                let _ = this.update(cx, |this, cx| {
-                    this.awake.update(cx, |awake, cx| awake.clear_history(cx));
-                });
-            }
-        })
-        .detach();
+    fn clear(&self, window: &mut Window, cx: &mut App) {
+        let awake = self.awake.clone();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let awake = awake.clone();
+            alert
+                .title("Clear the history?")
+                .description("You cannot restore it.")
+                .confirm()
+                .ok_text("Clear history")
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text("Cancel")
+                .on_ok(move |_, _, cx| {
+                    awake.update(cx, |awake, cx| awake.clear_history(cx));
+                    true
+                })
+        });
     }
 }
 

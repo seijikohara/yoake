@@ -129,6 +129,8 @@ fn round_up(time: SignedDuration) -> SignedDuration {
 }
 
 impl Panel {
+    /// Shows the state as a title in front of the sky. The library has no element
+    /// with a picture behind its text.
     pub(super) fn hero(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let awake = self.awake.read(cx);
         let headline = Headline::new(awake, cx);

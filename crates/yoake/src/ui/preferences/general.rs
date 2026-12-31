@@ -58,6 +58,7 @@ impl Preferences {
         );
         div()
             .flex()
+            .flex_none()
             .flex_col()
             .gap_4()
             .px_6()
@@ -142,13 +143,14 @@ impl Preferences {
         self.update_login_status(cx);
     }
 
+    /// Creates the field that records the shortcut. The library has no such field,
+    /// so the app reads the keys.
     fn shortcut_field(&self, settings: &Settings, cx: &Context<Self>) -> gpui_kit::Stateful<Div> {
         let text = match (self.is_recording, settings.shortcut()) {
             (true, _) => "Press the keys".to_owned(),
             (false, Some(shortcut)) => shortcut.label(),
             (false, None) => "None".to_owned(),
         };
-        // The library has no field that records a shortcut, so the app reads the keys.
         div()
             .id("shortcut-field")
             .flex_none()

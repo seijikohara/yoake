@@ -6,7 +6,10 @@ mod sky;
 
 use gpui_kit::{
     App, Context, Entity, FocusHandle, Pixels, Render, ScrollHandle, Size, Subscription, Window,
-    component::time_field::TimeFieldState, div, prelude::*, px, size,
+    component::{scroll::ScrollableElement as _, time_field::TimeFieldState},
+    div,
+    prelude::*,
+    px, size,
 };
 use jiff::Timestamp;
 use yoake_macos::{ItemPosition, reduces_motion};
@@ -128,6 +131,13 @@ impl Render for Panel {
             .child(self.work(cx))
             .child(self.switches(cx))
             .children(self.other_programs(cx));
+        let sections = div()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .relative()
+            .child(sections)
+            .vertical_scrollbar(&self.scroll);
         let content = div()
             .flex()
             .flex_col()

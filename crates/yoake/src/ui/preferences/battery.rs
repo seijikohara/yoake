@@ -37,6 +37,7 @@ impl Preferences {
         let muted = cx.theme().muted_foreground;
         div()
             .flex()
+            .flex_none()
             .flex_col()
             .gap_4()
             .px_6()
@@ -98,6 +99,9 @@ fn describe_effect(awake: &Awake) -> String {
 }
 
 /// Shows the charge of the battery and the limit on one scale.
+///
+/// The progress bar of the library has no mark for a limit, and VoiceOver
+/// announces it as the progress of a task.
 fn charge(power: Power, limit: Option<u8>, cx: &App) -> Div {
     let source = match power.source {
         PowerSource::Adapter => "Power adapter",

@@ -1,14 +1,16 @@
 //! The list of the rules and the editor of one rule.
 
 use gpui_kit::{
-    App, Context, Div, Entity, Role, SharedString, Stateful, Subscription, Window,
+    AnyElement, App, Context, Div, Entity, Role, SharedString, Subscription, Window,
     component::{
         ActiveTheme as _, Disableable as _, Icon, Sizable as _,
         button::ButtonVariants as _,
         button::{Toggle, ToggleGroup, ToggleVariants as _},
+        empty::EmptyContent,
         h_flex,
         input::{Input, InputEvent, InputState},
         radio::{Radio, RadioGroup},
+        scroll::ScrollableElement as _,
         time_field::TimeFieldState,
     },
     div,
@@ -25,8 +27,8 @@ use crate::{
     system::IconSource,
     theme::BODY,
     ui::components::{
-        ROW_HEIGHT, app_icon, button, choice, control_text, group_apps, icon, icon_button, note,
-        row, row_text, section_title, surface, switch, switch_line, time_field,
+        ROW_HEIGHT, app_icon, button, choice, control_text, empty_page, group_apps, icon,
+        icon_button, note, row, row_text, section_title, surface, switch, switch_line, time_field,
     },
 };
 
@@ -190,7 +192,7 @@ impl Draft {
 }
 
 impl Preferences {
-    pub(super) fn rules(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn rules(&self, cx: &mut Context<Self>) -> AnyElement {
         let rules = cx.global::<Settings>().rules.clone();
         let is_adding = self.draft.as_ref().is_some_and(|draft| draft.id.is_none());
         let add = button("add-rule", "Add rule")
@@ -198,17 +200,16 @@ impl Preferences {
             .icon(Icon::new(IconName::Plus))
             .disabled(self.draft.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx)));
-        let page = div().flex().flex_col().gap_3().px_6().py_4();
         if rules.is_empty() && !is_adding {
-            return page
-                .items_start()
-                .px_8()
-                .child(div().child("No rules yet").child(note(
-                    "A rule keeps this Mac awake without a click, for example while an app \
-                         or a command runs.",
-                    cx,
-                )))
-                .child(add);
+            return empty_page(
+                IconName::SlidersHorizontal,
+                "No rules yet",
+                "A rule keeps this Mac awake without a click, for example while an app or a \
+                 command runs.",
+                cx,
+            )
+            .content(EmptyContent::new().child(add))
+            .into_any_element();
         }
         let last = rules.len().saturating_sub(1);
         let lines: Vec<_> = rules
@@ -230,6 +231,7 @@ impl Preferences {
             })
             .collect();
         let new_rule = is_adding.then(|| surface(cx).child(self.editor(cx)));
+        let page = div().flex().flex_none().flex_col().gap_3().px_6().py_4();
         page.child(
             div()
                 .flex()
@@ -249,6 +251,7 @@ impl Preferences {
         .when(!lines.is_empty(), |this| {
             this.child(surface(cx).children(lines))
         })
+        .into_any_element()
     }
 
     /// Shows a rule as a sentence.
@@ -499,7 +502,7 @@ impl Preferences {
     }
 
     /// Lists the running apps, and the app of the rule although it does not run.
-    fn app_details(&self, draft: &Draft, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn app_details(&self, draft: &Draft, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut apps = self.awake.read(cx).visible_apps();
         if let Some(app) = &draft.app
             && !apps
@@ -538,8 +541,11 @@ impl Preferences {
             .aria_label("Apps")
             .flex()
             .flex_col()
+            .flex_none()
+            // The scroll area would otherwise fill the parent.
+            .h_auto()
             .max_h(ROW_HEIGHT * VISIBLE_APPS)
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .children(group_apps(rows, px(8.), cx))
             .when(is_empty, |this| {
                 this.child(note("Open the app, and it appears here.", cx).px_2())

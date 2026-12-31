@@ -67,7 +67,7 @@ const MIST: [(f32, f32, f32, f32); 4] = [
     (36., 10., 60., 5.),
 ];
 
-/// What the sky shows.
+/// What the sky shows. The library has no picture that changes with a session.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sky {
     Night,

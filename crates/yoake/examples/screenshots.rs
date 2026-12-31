@@ -278,7 +278,8 @@ impl Output<'_> {
                 .fold(Scene::new(), |scene, (x, y)| scene.click(x, y));
             self.settings(name, Tab::Rules, scene)?;
         }
-        Ok(())
+        let scene = Scene::new().click(476., 85.);
+        self.settings("other-clear-history", Tab::History, scene)
     }
 
     /// Renders the longest messages.
