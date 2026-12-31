@@ -5,7 +5,7 @@
 
 use std::ops::Range;
 
-use gpui::{
+use gpui_kit::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler,
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
     InspectorElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -15,7 +15,9 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
-use crate::{theme::ActiveTheme as _, ui::components::CONTROL_HEIGHT};
+use gpui_kit::component::ActiveTheme as _;
+
+use crate::ui::components::CONTROL_HEIGHT;
 
 const KEY_CONTEXT: &str = "TextInput";
 const CARET_WIDTH: Pixels = px(1.5);
@@ -465,7 +467,7 @@ impl EntityInputHandler for TextInput {
 impl Render for TextInput {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let focus_ring = theme.focus_ring;
+        let focus_ring = theme.ring;
         div()
             .id("text-input")
             .role(Role::TextInput)
@@ -504,9 +506,9 @@ impl Render for TextInput {
             .h(CONTROL_HEIGHT)
             .px_2()
             .rounded(px(6.))
-            .bg(theme.control)
+            .bg(theme.secondary)
             .border_1()
-            .border_color(gpui::transparent_black())
+            .border_color(gpui_kit::transparent_black())
             .focus(move |style| style.border_color(focus_ring))
             .child(
                 div()
@@ -563,7 +565,7 @@ impl Element for TextLine {
         cx: &mut App,
     ) -> TextLinePrepaint {
         let theme = cx.theme();
-        let (placeholder_color, caret_color) = (theme.text_muted, theme.focus_ring);
+        let (placeholder_color, caret_color) = (theme.muted_foreground, theme.ring);
         let input = self.input.read(cx);
         let style = window.text_style();
         let (text, color) = if input.content.is_empty() {
@@ -656,12 +658,13 @@ impl Element for TextLine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Theme;
-    use gpui::{TestAppContext, VisualTestContext};
+    use crate::theme;
+    use gpui_kit::{TestAppContext, VisualTestContext};
 
     fn open(cx: &mut TestAppContext) -> (Entity<TextInput>, &mut VisualTestContext) {
         cx.update(|cx| {
-            cx.set_global(Theme::dark());
+            gpui_kit::init(cx);
+            theme::init(cx);
             init(cx);
         });
         let (input, cx) = cx.add_window_view(|_, cx| TextInput::new("Command", "cargo", cx));
@@ -671,7 +674,7 @@ mod tests {
         (input, cx)
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn edits_whole_characters(cx: &mut TestAppContext) {
         let (input, cx) = open(cx);
         cx.simulate_input("ab日本");
@@ -679,7 +682,7 @@ mod tests {
         input.read_with(cx, |input, _| assert_eq!(input.text(), "a日"));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn typing_replaces_the_selection(cx: &mut TestAppContext) {
         let (input, cx) = open(cx);
         cx.simulate_input("safari");
@@ -690,7 +693,7 @@ mod tests {
         input.read_with(cx, |input, _| assert_eq!(input.text(), ""));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn moves_text_through_the_clipboard(cx: &mut TestAppContext) {
         let (input, cx) = open(cx);
         cx.simulate_input("rustc");
@@ -698,7 +701,7 @@ mod tests {
         input.read_with(cx, |input, _| assert_eq!(input.text(), "rustcrustc"));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn an_input_method_replaces_its_unconfirmed_text(cx: &mut TestAppContext) {
         let (input, cx) = open(cx);
         input.update_in(cx, |input, window, cx| {

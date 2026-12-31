@@ -13,9 +13,10 @@
 use std::{fs::File, io::BufWriter, path::Path, sync::Arc};
 
 use anyhow::{Context as _, Result};
-use gpui::{
+use gpui_kit::{
     AppContext as _, Context, HeadlessAppContext, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, Render, Size, Window, point, px,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, Render, Size, Styled as _, Window,
+    WindowAppearance, base::Root, component::ActiveTheme as _, point, px,
 };
 use image::{
     DynamicImage, RgbaImage,
@@ -28,7 +29,7 @@ use yoake::{
     awake::{Awake, end_message},
     fixtures::{self, FakeMac},
     settings::Settings,
-    theme::Theme,
+    theme,
     ui::{
         panel::{self, Panel},
         preferences::{self, Preferences, Tab},
@@ -338,12 +339,12 @@ impl Output<'_> {
         has_corners: bool,
         build: impl Fn(&mut Window, &mut Context<V>) -> V + Clone + 'static,
     ) -> Result<()> {
-        for (appearance, theme) in [
-            ("dark", Theme::dark as fn() -> Theme),
-            ("light", Theme::light),
+        for (suffix, appearance) in [
+            ("dark", WindowAppearance::Dark),
+            ("light", WindowAppearance::Light),
         ] {
-            let name = format!("{name}-{appearance}");
-            let image = render(theme, size, &scene, build.clone())
+            let name = format!("{name}-{suffix}");
+            let image = render(appearance, size, &scene, build.clone())
                 .with_context(|| format!("Failed to render {name}"))?;
             self.save(&name, image, has_corners)?;
         }
@@ -372,28 +373,22 @@ impl Output<'_> {
 
 /// Opens a window, performs the clicks, and returns the image.
 fn render<V: Render + 'static>(
-    theme: fn() -> Theme,
+    appearance: WindowAppearance,
     size: Size<Pixels>,
     scene: &Scene,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V,
 ) -> Result<RgbaImage> {
-    let theme = || {
-        let theme = theme();
-        // The image has no windows behind the panel.
-        Theme {
-            glass: theme.panel,
-            ..theme
-        }
-    };
-    let text_system = gpui_platform::current_platform(true).text_system();
+    let text_system = gpui_kit::platform::current_platform(true).text_system();
     let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(Assets), || {
-        gpui_platform::current_headless_renderer()
+        gpui_kit::platform::current_headless_renderer()
     });
     // Each picture starts with the same time.
     let mac = FakeMac::default();
     mac.0.replace(scene.mac.0.borrow().clone());
     cx.update(|cx| {
-        cx.set_global(theme());
+        gpui_kit::init(cx);
+        theme::init(cx);
+        theme::apply(appearance, cx);
         cx.set_global(scene.settings.clone());
         cx.set_reduce_motion(true);
         actions::init(cx);
@@ -401,10 +396,15 @@ fn render<V: Render + 'static>(
         let awake = mac.awake_after(scene.last_run.clone(), cx);
         awake.update(cx, |awake, cx| (scene.act)(awake, &mac, cx));
     });
-    let window = cx.open_window(size, |window, cx| cx.new(|cx| build(window, cx)))?;
+    let window = cx.open_window(size, |window, cx| {
+        let view = cx.new(|cx| build(window, cx));
+        // The image has no windows behind the panel.
+        let background = cx.theme().background;
+        cx.new(|cx| Root::new(view, window, cx).bg(background))
+    })?;
     cx.run_until_parked();
-    // GPUI announces the appearance of a new window, which replaces the theme.
-    cx.update(|cx| cx.set_global(theme()));
+    // GPUI announces the appearance of a new window, which replaces the colors.
+    cx.update(|cx| theme::apply(appearance, cx));
     for position in &scene.clicks {
         for event in click(*position) {
             cx.update_window(window.into(), |_, window, cx| {

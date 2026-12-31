@@ -1,8 +1,8 @@
 //! The controls below the sky.
 
-use gpui::{
-    AnyElement, App, Context, Div, Hsla, Pixels, Role, SharedString, Stateful, Toggled, div,
-    prelude::*, px,
+use gpui_kit::{
+    AnyElement, App, Context, Div, Hsla, Pixels, Role, SharedString, Stateful, Toggled,
+    component::Theme, div, prelude::*, px,
 };
 use jiff::{Timestamp, ToSpan as _, civil::Time};
 use yoake_core::{
@@ -15,7 +15,7 @@ use crate::{
     awake::{Awake, describe, next_time},
     settings::{SESSION_LENGTHS, Settings},
     system::IconSource,
-    theme::{Theme, tabular_digits},
+    theme::tabular_digits,
     ui::{
         components::{
             Button, ROW_HEIGHT, app_icon, control, group_apps, icon, note, row, section_title,
@@ -59,7 +59,7 @@ impl Panel {
         let awake = self.awake.clone();
         let row = row("continue", format!("Continue: {until}"), theme)
             .on_click(move |_, _, cx| awake.update(cx, Awake::continue_session))
-            .child(icon(Icon::History, theme.accent))
+            .child(icon(Icon::History, theme.primary))
             .child(div().flex_1().min_w_0().truncate().child(until))
             .children(time);
         Some(section("Continue the last session").child(surface(theme).p_1().child(row)))
@@ -72,7 +72,7 @@ impl Panel {
         let quick_minutes = settings.quick_minutes;
         let buttons = SESSION_LENGTHS.map(|(minutes, label)| {
             let shortcut = shortcut.clone().filter(|_| minutes == quick_minutes);
-            let (background, hover) = (theme.control, theme.control_hover);
+            let (background, hover) = (theme.secondary, theme.secondary_hover);
             let awake = self.awake.clone();
             control(label, Role::Button, label, theme)
                 .flex()
@@ -168,7 +168,7 @@ impl Panel {
                 } else {
                     Icon::ChevronRight
                 },
-                theme.text_muted,
+                theme.muted_foreground,
             ));
         let quiet_row = work_row("This Mac has little work", is_quiet, Icon::Gauge, theme)
             .tooltip(tooltip(format!(
@@ -219,7 +219,7 @@ impl Panel {
             .aria_toggled(Toggled::from(is_current))
             .on_click(self.start(end, is_current))
             // The color marks the end that no other app offers.
-            .child(state_icon(is_current, Icon::Terminal, theme.accent, theme))
+            .child(state_icon(is_current, Icon::Terminal, theme.primary, theme))
             .child(div().flex_1().min_w_0().truncate().child(title))
             .children(folder)
             .children(time)
@@ -247,7 +247,7 @@ impl Panel {
             .child(app_icon(image, Icon::Window, theme))
             .child(div().flex_1().min_w_0().truncate().child(app.name))
             .when(is_current, |this| {
-                this.child(icon(Icon::Check, theme.accent))
+                this.child(icon(Icon::Check, theme.primary))
             });
             (place, row.into_any_element())
         });
@@ -260,7 +260,7 @@ impl Panel {
         &self,
         until: Until,
         is_current: bool,
-    ) -> impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut App) + use<> {
+    ) -> impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut App) + use<> {
         let awake = self.awake.clone();
         move |_, _, cx| {
             if !is_current {
@@ -397,14 +397,19 @@ fn section(title: &'static str) -> Div {
 fn work_row(label: &'static str, is_current: bool, symbol: Icon, theme: &Theme) -> Stateful<Div> {
     row(label, label, theme)
         .aria_toggled(Toggled::from(is_current))
-        .child(state_icon(is_current, symbol, theme.text_muted, theme))
+        .child(state_icon(
+            is_current,
+            symbol,
+            theme.muted_foreground,
+            theme,
+        ))
         .child(div().flex_1().min_w_0().truncate().child(label))
 }
 
 /// Draws the symbol of an end. The end of the current session has a check mark.
-fn state_icon(is_current: bool, symbol: Icon, color: Hsla, theme: &Theme) -> gpui::Svg {
+fn state_icon(is_current: bool, symbol: Icon, color: Hsla, theme: &Theme) -> gpui_kit::Svg {
     if is_current {
-        icon(Icon::Check, theme.accent)
+        icon(Icon::Check, theme.primary)
     } else {
         icon(symbol, color)
     }

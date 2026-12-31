@@ -1,6 +1,6 @@
 //! Commands, key bindings, and menus.
 
-use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
+use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
 
 use crate::ui::text_input::{Copy, Cut, Paste, SelectAll};
 

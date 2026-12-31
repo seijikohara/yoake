@@ -7,9 +7,13 @@ mod rules;
 
 use std::rc::Rc;
 
-use gpui::{
+use gpui_kit::{
     AnyElement, App, Context, Div, Entity, FocusHandle, KeystrokeEvent, Pixels, Render, Role,
-    SharedString, Size, Stateful, Subscription, Window, div, prelude::*, px, size,
+    SharedString, Size, Stateful, Subscription, Window,
+    component::{ActiveTheme as _, Theme},
+    div,
+    prelude::*,
+    px, size,
 };
 use yoake_macos::LoginItemStatus;
 
@@ -19,7 +23,7 @@ use crate::{
     login_item::{LoginItem, MainApp},
     menu_bar,
     settings::Settings,
-    theme::{ActiveTheme as _, Theme, follow_appearance},
+    theme::follow_appearance,
     ui::{
         app_icons::AppIcons,
         components::{close_window, control, icon, note, window_root},
@@ -92,13 +96,8 @@ pub fn show(cx: &mut App) {
 /// Shows one page of the settings.
 pub fn show_tab(tab: Tab, cx: &mut App) {
     crate::ui::panel::close(cx);
-    let existing = cx
-        .windows()
-        .into_iter()
-        .find_map(|window| window.downcast::<Preferences>());
-    if let Some(window) = existing {
-        // The window can close at the same time.
-        let _ = window.update(cx, |this, _, cx| this.select(tab, cx));
+    if let Some((_, preferences)) = windows::find::<Preferences>(cx) {
+        preferences.update(cx, |this, cx| this.select(tab, cx));
     }
     windows::show_single("Yoake Settings", SIZE, cx, move |window, cx| {
         let mut this = Preferences::new(window, cx);
@@ -185,11 +184,11 @@ impl Preferences {
     fn tabs(&self, theme: &Theme, cx: &Context<Self>) -> Stateful<Div> {
         let tabs = Tab::ALL.map(|tab| {
             let is_selected = tab == self.tab;
-            let hover = theme.hover;
+            let hover = theme.accent;
             let color = if is_selected {
-                theme.text
+                theme.foreground
             } else {
-                theme.text_muted
+                theme.muted_foreground
             };
             control(tab.label(), Role::Tab, tab.label(), theme)
                 .aria_selected(is_selected)
@@ -200,7 +199,7 @@ impl Preferences {
                 .px_3()
                 .rounded(px(6.))
                 .text_color(color)
-                .when(is_selected, |this| this.bg(theme.control))
+                .when(is_selected, |this| this.bg(theme.secondary))
                 .when(!is_selected, |this| {
                     this.hover(move |style| style.bg(hover))
                 })
@@ -256,7 +255,7 @@ impl Render for Preferences {
             Tab::History => self.history(&theme, cx).into_any_element(),
         };
         window_root(&theme)
-            .bg(theme.panel)
+            .bg(theme.background)
             .track_focus(&self.focus)
             .on_action(close_window)
             .flex()

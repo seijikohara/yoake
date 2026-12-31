@@ -1,13 +1,15 @@
 //! The ended sessions and the ended periods of rules.
 
-use gpui::{Context, Div, FontWeight, PromptLevel, Window, div, prelude::*, px, relative};
+use gpui_kit::{
+    Context, Div, FontWeight, PromptLevel, Window, component::Theme, div, prelude::*, px, relative,
+};
 use jiff::{SignedDuration, ZonedDateTime, tz::TimeZone};
 use yoake_core::{Afterwards, Entry, clock, duration, time_awake};
 
 use super::Preferences;
 use crate::{
     awake::{describe_end, describe_entry},
-    theme::{Theme, tabular_digits},
+    theme::tabular_digits,
     ui::components::{Button, note, surface},
 };
 

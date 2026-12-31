@@ -2,9 +2,12 @@
 
 use std::sync::Arc;
 
-use gpui::{
+use gpui_kit::{
     AnyElement, AnyView, App, ClickEvent, Div, ElementId, FontWeight, Hsla, MouseButton, Pixels,
-    RenderImage, Role, SharedString, Size, Stateful, Svg, Toggled, Window, div, img, prelude::*,
+    RenderImage, Role, SharedString, Size, Stateful, Svg, Toggled, Window,
+    component::{ActiveTheme as _, Theme},
+    div, img,
+    prelude::*,
     px, relative, svg,
 };
 use jiff::{ToSpan as _, civil::Time};
@@ -13,7 +16,7 @@ use yoake_core::Place;
 use crate::{
     actions::{CloseWindow, FocusNextControl, FocusPreviousControl, Minimize, WINDOW_CONTEXT},
     assets::Icon,
-    theme::{ActiveTheme as _, Theme, tabular_digits},
+    theme::tabular_digits,
 };
 
 /// The version of the app. `script/bundle` passes the version of a published
@@ -38,6 +41,9 @@ const TOOLTIP_WIDTH: Pixels = px(260.);
 /// The height of a line in a list.
 pub const ROW_HEIGHT: Pixels = px(32.);
 
+/// The opacity of the shadow below tooltips and messages.
+const SHADOW_OPACITY: f32 = 0.3;
+
 /// Prevents a button from passing the Space key to the key bindings of the
 /// window.
 const BUTTON_CONTEXT: &str = "Button";
@@ -57,7 +63,7 @@ pub fn window_root(theme: &Theme) -> Div {
         .on_action(|_: &FocusNextControl, window, cx| window.focus_next(cx))
         .on_action(|_: &FocusPreviousControl, window, cx| window.focus_prev(cx))
         .size_full()
-        .text_color(theme.text)
+        .text_color(theme.foreground)
         .text_size(TEXT_SIZE)
         .line_height(relative(1.4))
 }
@@ -85,7 +91,7 @@ pub fn control(
     label: impl Into<SharedString>,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let focus_ring = theme.focus_ring;
+    let focus_ring = theme.ring;
     let label = label.into();
     div()
         .id(id)
@@ -96,7 +102,7 @@ pub fn control(
         .key_context(BUTTON_CONTEXT)
         .tab_index(0)
         .border_1()
-        .border_color(gpui::transparent_black())
+        .border_color(gpui_kit::transparent_black())
         .focus_visible(move |style| style.border_color(focus_ring))
         // In the title bar, the event would also move the window.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -188,11 +194,11 @@ impl RenderOnce for Button {
         let theme = cx.theme();
         let is_inverted = self.is_primary || self.toggled == Some(true);
         let color = if is_inverted {
-            theme.on_accent
+            theme.primary_foreground
         } else {
-            theme.text
+            theme.foreground
         };
-        let (accent, background, hover) = (theme.accent, theme.control, theme.control_hover);
+        let (accent, background, hover) = (theme.primary, theme.secondary, theme.secondary_hover);
         let hint = match (self.shows_label, self.hint) {
             (true, hint) => hint,
             (false, None) => Some(self.label.clone()),
@@ -243,7 +249,7 @@ pub fn radio_group<T: Copy + PartialEq + 'static>(
     theme: &Theme,
     on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
 ) -> Stateful<Div> {
-    let (selection, hover) = (theme.panel, theme.hover);
+    let (selection, hover) = (theme.background, theme.accent);
     div()
         .id(label)
         .role(Role::RadioGroup)
@@ -252,7 +258,7 @@ pub fn radio_group<T: Copy + PartialEq + 'static>(
         .flex_none()
         .p(px(2.))
         .rounded(px(7.))
-        .bg(theme.control)
+        .bg(theme.secondary)
         .children(options.iter().map(|&option| {
             let is_selected = option == selected;
             let label = option_label(option);
@@ -265,9 +271,9 @@ pub fn radio_group<T: Copy + PartialEq + 'static>(
                 .px_2()
                 .rounded(px(5.))
                 .text_color(if is_selected {
-                    theme.text
+                    theme.foreground
                 } else {
-                    theme.text_muted
+                    theme.muted_foreground
                 })
                 .map(|this| {
                     if is_selected {
@@ -319,12 +325,12 @@ pub fn switch_control(
 
 /// Draws the state of a switch.
 pub fn track(is_on: bool, theme: &Theme) -> Div {
-    const TRACK: Size<Pixels> = gpui::size(px(30.), px(18.));
+    const TRACK: Size<Pixels> = gpui_kit::size(px(30.), px(18.));
     const KNOB: Pixels = px(14.);
     let (track, knob) = if is_on {
-        (theme.accent, theme.on_accent)
+        (theme.primary, theme.primary_foreground)
     } else {
-        (theme.control_hover, theme.text_muted)
+        (theme.secondary_hover, theme.muted_foreground)
     };
     div()
         .flex()
@@ -377,7 +383,7 @@ pub fn time_stepper(
         .flex_none()
         .items_center()
         .rounded(px(6.))
-        .bg(theme.control)
+        .bg(theme.secondary)
         .on_key_down(move |event, window, cx| {
             let direction = match event.keystroke.key.as_str() {
                 "up" => 1,
@@ -417,7 +423,7 @@ pub fn row(
     label: impl Into<SharedString>,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let hover = theme.hover;
+    let hover = theme.accent;
     control(id, Role::Button, label, theme)
         .flex()
         .flex_none()
@@ -437,7 +443,7 @@ pub fn surface(theme: &Theme) -> Div {
         .flex()
         .flex_col()
         .rounded(px(10.))
-        .bg(theme.raised)
+        .bg(theme.group_box)
         .border_1()
         .border_color(theme.border)
 }
@@ -446,7 +452,7 @@ pub fn surface(theme: &Theme) -> Div {
 pub fn note(text: impl Into<SharedString>, theme: &Theme) -> Div {
     div()
         .text_size(NOTE_SIZE)
-        .text_color(theme.text_muted)
+        .text_color(theme.muted_foreground)
         .child(text.into())
 }
 
@@ -460,7 +466,7 @@ pub fn app_icon(image: Option<Arc<RenderImage>>, fallback: Icon, theme: &Theme) 
             .flex_none()
             .items_center()
             .justify_center()
-            .child(icon(fallback, theme.text_muted))
+            .child(icon(fallback, theme.muted_foreground))
             .into_any_element(),
     }
 }
@@ -509,16 +515,16 @@ pub fn group_apps(
 /// Creates a surface that appears above other content.
 pub fn floating(theme: &Theme) -> Div {
     div()
-        .bg(theme.floating)
+        .bg(theme.popover)
         .border_1()
         .border_color(theme.border)
         .rounded(px(7.))
-        .shadow(vec![gpui::BoxShadow {
-            color: theme.shadow,
-            offset: gpui::point(px(0.), px(4.)),
+        .shadow(vec![gpui_kit::BoxShadow {
+            color: gpui_kit::black().opacity(SHADOW_OPACITY),
+            offset: gpui_kit::point(px(0.), px(4.)),
             blur_radius: px(14.),
             spread_radius: px(0.),
             inset: false,
         }])
-        .text_color(theme.text)
+        .text_color(theme.foreground)
 }

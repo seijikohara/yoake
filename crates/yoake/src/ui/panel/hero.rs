@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use gpui::{
+use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Context, FontWeight, Pixels, Role, SharedString,
-    div, prelude::*, px, relative,
+    component::ActiveTheme as _, div, prelude::*, px, relative,
 };
 use jiff::{SignedDuration, SignedDurationRound, Unit};
 use yoake_core::{Afterwards, Until, duration};
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     awake::{Awake, describe, describe_objection, describe_rules},
-    theme::{ActiveTheme as _, sky as colors, tabular_digits},
+    theme::{sky as colors, tabular_digits},
     ui::components::{CONTROL_HEIGHT, control},
 };
 
@@ -148,7 +148,7 @@ impl Panel {
             Some(start) => air
                 .with_animation(
                     ("sunrise", start.as_millisecond().cast_unsigned()),
-                    Animation::new(SUNRISE).with_easing(gpui::ease_out_quint()),
+                    Animation::new(SUNRISE).with_easing(gpui_kit::ease_out_quint()),
                     move |air, rise| air.child(sky.element(rise)),
                 )
                 .into_any_element(),
@@ -166,7 +166,7 @@ impl Panel {
             .p(PADDING)
             .pb_4()
             .overflow_hidden()
-            .text_color(gpui::white())
+            .text_color(gpui_kit::white())
             .child(air)
             .child(
                 div()
@@ -242,7 +242,7 @@ impl Panel {
             .hover(|style| style.bg(colors::night().opacity(BUTTON_HOVER_OPACITY)))
             .active(|style| style.opacity(0.7))
             // The focus color of the theme is not visible in front of each sky.
-            .focus_visible(|style| style.border_color(gpui::white()))
+            .focus_visible(|style| style.border_color(gpui_kit::white()))
             .on_click(move |_, _, cx| awake.update(cx, command))
             .child(label)
             .into_any_element()
@@ -251,7 +251,7 @@ impl Panel {
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Hsla, white};
+    use gpui_kit::{Hsla, white};
 
     use super::*;
     use crate::theme::{

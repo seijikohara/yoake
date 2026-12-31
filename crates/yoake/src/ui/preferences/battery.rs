@@ -1,13 +1,13 @@
 //! The settings that protect the battery.
 
-use gpui::{Context, Div, Hsla, Role, div, prelude::*, px, relative};
+use gpui_kit::{Context, Div, Hsla, Role, component::Theme, div, prelude::*, px, relative};
 use yoake_core::{Power, PowerSource};
 
 use super::{Preferences, general::switch_setting, setting};
 use crate::{
     awake::{Awake, describe_objection},
     settings::{Settings, change},
-    theme::{Theme, tabular_digits},
+    theme::tabular_digits,
     ui::components::{note, radio_group, surface},
 };
 
@@ -37,7 +37,7 @@ impl Preferences {
             |(limit, _), _, cx| change(cx, |settings| settings.guard.minimum_charge = limit),
         );
         let result = describe_effect(self.awake.read(cx));
-        let muted = theme.text_muted;
+        let muted = theme.muted_foreground;
         div()
             .flex()
             .flex_col()
@@ -114,7 +114,7 @@ fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
             .child(note(state, theme));
     };
     let part = |percent: u8| relative(f32::from(percent.min(100)) / 100.);
-    let mark: Hsla = theme.text;
+    let mark: Hsla = theme.foreground;
     div()
         .flex()
         .flex_col()
@@ -128,11 +128,11 @@ fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
                     div()
                         .text_size(px(21.))
                         .line_height(relative(1.2))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .font_features(tabular_digits())
                         .child(format!("{charge}%")),
                 )
-                .child(div().text_color(theme.text_muted).child(state)),
+                .child(div().text_color(theme.muted_foreground).child(state)),
         )
         .child(
             div()
@@ -145,13 +145,13 @@ fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
                 .relative()
                 .h(px(8.))
                 .rounded_full()
-                .bg(theme.control_hover)
+                .bg(theme.secondary_hover)
                 .child(
                     div()
                         .h_full()
                         .w(part(charge))
                         .rounded_full()
-                        .bg(theme.text_muted),
+                        .bg(theme.muted_foreground),
                 )
                 .children(limit.map(|limit| {
                     div()
@@ -168,12 +168,12 @@ fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui_kit::TestAppContext;
 
     use super::*;
     use crate::fixtures::FakeMac;
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_page_describes_the_real_state(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_global(Settings::default()));
         let mac = FakeMac::new();

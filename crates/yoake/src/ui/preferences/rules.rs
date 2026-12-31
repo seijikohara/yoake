@@ -1,8 +1,8 @@
 //! The list of the rules and the editor of one rule.
 
-use gpui::{
+use gpui_kit::{
     App, Context, Div, Entity, Focusable as _, Role, SharedString, Stateful, Subscription, Toggled,
-    Window, div, prelude::*, px,
+    Window, component::Theme, div, prelude::*, px,
 };
 use jiff::civil::Time;
 use yoake_core::{Condition, Days, Place, Rule, RunningApp, Schedule, Screen};
@@ -12,7 +12,6 @@ use crate::{
     assets::Icon,
     settings::{Settings, change},
     system::IconSource,
-    theme::Theme,
     ui::{
         components::{
             Button, CONTROL_HEIGHT, ROW_HEIGHT, app_icon, control, group_apps, icon, note,
@@ -228,15 +227,15 @@ impl Preferences {
             (false, Screen::MayTurnOff) => None,
         };
         let state_color = if is_active {
-            theme.accent
+            theme.primary
         } else {
-            theme.text_muted
+            theme.muted_foreground
         };
         let is_free = self.draft.is_none();
         let color = if rule.is_enabled {
-            theme.text
+            theme.foreground
         } else {
-            theme.text_muted
+            theme.muted_foreground
         };
         let toggle = switch_control(
             ("rule", id),
@@ -365,11 +364,11 @@ impl Preferences {
         let selected = draft.kind;
         let kinds = Kind::ALL.map(|kind| {
             let is_selected = kind == selected;
-            let hover = theme.hover;
+            let hover = theme.accent;
             let color = if is_selected {
-                theme.text
+                theme.foreground
             } else {
-                theme.text_muted
+                theme.muted_foreground
             };
             control(kind.label(), Role::RadioButton, kind.label(), theme)
                 .aria_toggled(Toggled::from(is_selected))
@@ -380,7 +379,7 @@ impl Preferences {
                 .px_2()
                 .rounded(px(6.))
                 .text_color(color)
-                .when(is_selected, |this| this.bg(theme.control_hover))
+                .when(is_selected, |this| this.bg(theme.secondary_hover))
                 .when(!is_selected, |this| {
                     this.hover(move |style| style.bg(hover))
                 })
@@ -422,7 +421,7 @@ impl Preferences {
             .gap_3()
             .p_3()
             .on_key_down(
-                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
                     // Return on a button clicks the button.
                     if event.keystroke.key == "enter" && command.is_focused(window) {
                         // The field would add a line break to the name.
@@ -500,7 +499,7 @@ impl Preferences {
                 .child(app_icon(image, Icon::Window, theme))
                 .child(div().flex_1().min_w_0().truncate().child(name))
                 .when(is_selected, |this| {
-                    this.child(icon(Icon::Check, theme.accent))
+                    this.child(icon(Icon::Check, theme.primary))
                 });
                 (place, row.into_any_element())
             })
@@ -529,9 +528,9 @@ impl Preferences {
             let is_selected = days.contains(index);
             let toggle = toggle.clone();
             let (background, hover) = if is_selected {
-                (theme.control_hover, theme.control_hover)
+                (theme.secondary_hover, theme.secondary_hover)
             } else {
-                (gpui::transparent_black(), theme.hover)
+                (gpui_kit::transparent_black(), theme.accent)
             };
             control(label, Role::CheckBox, label, theme)
                 .aria_toggled(Toggled::from(is_selected))
@@ -545,9 +544,9 @@ impl Preferences {
                 .hover(move |style| style.bg(hover))
                 .active(|style| style.opacity(0.7))
                 .text_color(if is_selected {
-                    theme.text
+                    theme.foreground
                 } else {
-                    theme.text_muted
+                    theme.muted_foreground
                 })
                 .on_click(move |_, window, cx| toggle(index, window, cx))
                 .child(label)

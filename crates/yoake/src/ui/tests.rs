@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use gpui::{
-    App, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render, Size, TestAppContext,
-    VisualTestContext, px, size,
+use gpui_kit::{
+    App, AppContext as _, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render, Size,
+    TestAppContext, VisualTestContext, base::Root, px, size,
 };
 use jiff::{SignedDuration, civil::time};
 use yoake_core::{
@@ -19,13 +19,14 @@ use crate::{
     follow_notices,
     login_item::fake::FakeLoginItem,
     settings::Settings,
-    theme::Theme,
+    theme,
     ui::{
         panel::{self, Panel},
         preferences::{self, LOGIN_ITEM_NAME, Preferences, Tab},
         text_input,
         toast::{self, Toast},
     },
+    windows,
 };
 
 /// The panel needs less space than this height.
@@ -33,7 +34,8 @@ const PANEL: Size<Pixels> = size(px(340.), px(1_000.));
 
 /// Creates the state that every window needs.
 fn init(settings: Settings, cx: &mut App) -> (FakeMac, Entity<Awake>) {
-    cx.set_global(Theme::dark());
+    gpui_kit::init(cx);
+    theme::init(cx);
     cx.set_global(settings);
     actions::init(cx);
     text_input::init(cx);
@@ -44,11 +46,16 @@ fn init(settings: Settings, cx: &mut App) -> (FakeMac, Entity<Awake>) {
 
 fn open<V: Render + 'static>(
     size: Size<Pixels>,
-    build: impl FnOnce(&mut gpui::Window, &mut gpui::Context<V>) -> V,
+    build: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::Context<V>) -> V,
     cx: &mut TestAppContext,
 ) -> (Entity<V>, &'static mut VisualTestContext) {
-    let window = cx.open_window(size, build);
-    let view = window.root(cx).unwrap();
+    let mut view = None;
+    let window = cx.open_window(size, |window, cx| {
+        let content = cx.new(|cx| build(window, cx));
+        view = Some(content.clone());
+        Root::new(content, window, cx)
+    });
+    let view = view.unwrap();
     let cx = VisualTestContext::from_window(window.into(), cx).into_mut();
     cx.run_until_parked();
     (view, cx)
@@ -96,7 +103,7 @@ fn end(awake: &Entity<Awake>, cx: &VisualTestContext) -> Option<String> {
     })
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn one_click_starts_a_session(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
     assert!(cx.debug_bounds("Stop").is_none());
@@ -116,7 +123,7 @@ fn one_click_starts_a_session(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("Add 30 min").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn one_click_continues_the_last_session(cx: &mut TestAppContext) {
     let (mac, awake) = cx.update(|cx| init(Settings::default(), cx));
     let last_run = awake.update(cx, |awake, cx| {
@@ -139,7 +146,7 @@ fn one_click_continues_the_last_session(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("Continue: Until 23:48").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_time_moves_in_quarters_of_an_hour(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_panel(cx);
     click("Until: later", cx);
@@ -161,7 +168,7 @@ fn the_time_moves_in_quarters_of_an_hour(cx: &mut TestAppContext) {
     assert_eq!(end(&awake, cx).as_deref(), Some("Until 00:15"));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_mac_sleeps_after_a_command(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
     click("Sleep when the session ends", cx);
@@ -186,7 +193,7 @@ fn the_mac_sleeps_after_a_command(cx: &mut TestAppContext) {
     assert_eq!(mac.0.borrow().sleeps, 0);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_panel_repeats_a_rejected_request(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
     mac.0.borrow_mut().rejects_requests = true;
@@ -211,11 +218,11 @@ fn the_panel_repeats_a_rejected_request(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("Stop").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_message_about_the_sleep_disappears_with_the_sleep(cx: &mut TestAppContext) {
     let (mac, awake) = cx.update(|cx| init(Settings::default(), cx));
     cx.update(|cx| follow_notices(&awake, cx));
-    let commands: [fn(&mut Awake, &mut gpui::Context<Awake>); 2] =
+    let commands: [fn(&mut Awake, &mut gpui_kit::Context<Awake>); 2] =
         [Awake::cancel_sleep, |awake, cx| awake.start_for(None, cx)];
     for command in commands {
         mac.0.borrow_mut().processes = fixtures::processes();
@@ -246,15 +253,16 @@ fn messages(cx: &mut TestAppContext) -> Vec<String> {
         .iter()
         .filter_map(|window| window.downcast::<Toast>())
         .map(|window| {
-            let read = |toast: &mut Toast, _: &mut gpui::Window, _: &mut gpui::Context<Toast>| {
-                toast.message().to_owned()
-            };
+            let read =
+                |toast: &mut Toast, _: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Toast>| {
+                    toast.message().to_owned()
+                };
             window.update(cx, read).unwrap()
         })
         .collect()
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn another_message_does_not_hide_the_countdown(cx: &mut TestAppContext) {
     cx.update(|cx| {
         init(Settings::default(), cx);
@@ -279,7 +287,7 @@ fn another_message_does_not_hide_the_countdown(cx: &mut TestAppContext) {
     assert_eq!(messages(cx), [""; 0]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_message_appears_after_the_user_closes_the_countdown(cx: &mut TestAppContext) {
     cx.update(|cx| {
         init(Settings::default(), cx);
@@ -290,13 +298,13 @@ fn a_message_appears_after_the_user_closes_the_countdown(cx: &mut TestAppContext
     let window = cx.windows()[0];
     let mut window = VisualTestContext::from_window(window, cx);
     // The text is on the left of the button.
-    window.simulate_click(gpui::point(px(150.), px(32.)), Modifiers::default());
+    window.simulate_click(gpui_kit::point(px(150.), px(32.)), Modifiers::default());
     assert_eq!(messages(cx), ["First"]);
     cx.update(|cx| toast::show("Second", cx));
     assert_eq!(messages(cx), ["Second"]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_mac_waits_for_an_app_or_little_work(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_panel(cx);
     assert!(cx.debug_bounds("Until Safari quits").is_none());
@@ -316,7 +324,7 @@ fn the_mac_waits_for_an_app_or_little_work(cx: &mut TestAppContext) {
     assert_eq!(until, Until::Quiet { minutes: 10 });
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_switches_change_the_session_and_the_settings(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
     click("1 hour", cx);
@@ -336,7 +344,7 @@ fn the_switches_change_the_session_and_the_settings(cx: &mut TestAppContext) {
     assert_eq!(mac.0.borrow().requests, [Screen::MayTurnOff]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_tab_key_reaches_every_control(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_panel(cx);
     cx.simulate_keystrokes("tab");
@@ -364,7 +372,7 @@ fn the_tab_key_reaches_every_control(cx: &mut TestAppContext) {
     assert_eq!(count, 6 + 3 + 3 + 2 + 2 + 3);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_escape_key_closes_the_panel(cx: &mut TestAppContext) {
     let awake = cx.update(|cx| {
         let (_, awake) = init(Settings::default(), cx);
@@ -389,7 +397,7 @@ fn the_escape_key_closes_the_panel(cx: &mut TestAppContext) {
     assert!(awake.read_with(cx, |awake, _| !awake.is_awake()));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_sun_rises_only_at_the_start_of_a_session(cx: &mut TestAppContext) {
     let (_, awake) = cx.update(|cx| init(Settings::default(), cx));
     awake.update(cx, |awake, cx| awake.start_for(Some(60), cx));
@@ -406,7 +414,7 @@ fn the_sun_rises_only_at_the_start_of_a_session(cx: &mut TestAppContext) {
     assert_eq!(panel.read_with(cx, |panel, _| panel.sunrise), first);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_low_display_shows_the_sky_and_the_commands(cx: &mut TestAppContext) {
     const HEIGHT: Pixels = px(420.);
     let (_, _, panel, cx) = open_panel(cx);
@@ -441,17 +449,15 @@ fn open_settings(
     (mac, awake, preferences, cx)
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_rules_command_opens_the_page_with_the_rules(cx: &mut TestAppContext) {
     let (_, _, _, cx) = open_panel(cx);
     click("Rules, 0 on", cx);
     cx.run_until_parked();
-    let window = cx
-        .windows()
-        .into_iter()
-        .find_map(|window| window.downcast::<Preferences>())
+    let (window, _) = cx
+        .update(|_, cx| windows::find::<Preferences>(cx))
         .expect("the settings are open");
-    let mut window = VisualTestContext::from_window(window.into(), &cx.cx);
+    let mut window = VisualTestContext::from_window(window, &cx.cx);
     window.run_until_parked();
     assert!(window.debug_bounds("Add rule").is_some());
 
@@ -461,15 +467,11 @@ fn the_rules_command_opens_the_page_with_the_rules(cx: &mut TestAppContext) {
         .update(|cx| preferences::show_tab(Tab::History, cx));
     window.run_until_parked();
     assert!(window.debug_bounds("Clear history").is_some());
-    let count = window
-        .windows()
-        .into_iter()
-        .filter(|window| window.downcast::<Preferences>().is_some())
-        .count();
-    assert_eq!(count, 1);
+    // The panel is the other window.
+    assert_eq!(window.windows().len(), 2);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_general_page_changes_the_settings(cx: &mut TestAppContext) {
     let (_, _, _, cx) = open_settings(Tab::General, Settings::default(), cx);
     click("Show the remaining time in the menu bar", cx);
@@ -481,7 +483,7 @@ fn the_general_page_changes_the_settings(cx: &mut TestAppContext) {
     assert_eq!(settings(cx).quick_minutes, None);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_user_can_remove_the_shortcut(cx: &mut TestAppContext) {
     const FIELD: &str = "Shortcut to start or stop";
     let (_, _, _, cx) = open_settings(Tab::General, fixtures::settings(), cx);
@@ -521,7 +523,7 @@ fn login_status(preferences: &Entity<Preferences>, cx: &VisualTestContext) -> Lo
     preferences.read_with(cx, |preferences, _| preferences.login_status)
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_click_changes_the_login_item(cx: &mut TestAppContext) {
     let (item, preferences, cx) = open_login_item(FakeLoginItem::default(), cx);
     click(LOGIN_ITEM_NAME, cx);
@@ -531,7 +533,7 @@ fn a_click_changes_the_login_item(cx: &mut TestAppContext) {
     assert_eq!(*item.calls.borrow(), ["add", "remove"]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_settings_show_why_the_login_item_did_not_change(cx: &mut TestAppContext) {
     let item = FakeLoginItem {
         error: Some("Operation not permitted"),
@@ -544,7 +546,7 @@ fn the_settings_show_why_the_login_item_did_not_change(cx: &mut TestAppContext) 
     assert_eq!(login_status(&preferences, cx), LoginItemStatus::Off);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_settings_follow_the_system_settings(cx: &mut TestAppContext) {
     let (item, preferences, cx) = open_login_item(FakeLoginItem::new(LoginItemStatus::On), cx);
     cx.deactivate_window();
@@ -556,7 +558,7 @@ fn the_settings_follow_the_system_settings(cx: &mut TestAppContext) {
     assert_eq!(*item.calls.borrow(), ["show_system_settings"]);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn a_new_rule_starts_immediately(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
     click("Add rule", cx);
@@ -583,7 +585,7 @@ fn a_new_rule_starts_immediately(cx: &mut TestAppContext) {
     assert!(!awake.read_with(cx, |awake, _| awake.is_awake()));
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_editor_offers_every_condition(cx: &mut TestAppContext) {
     let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
     let mut add = |clicks: &[&'static str]| {
@@ -614,7 +616,7 @@ fn the_editor_offers_every_condition(cx: &mut TestAppContext) {
     );
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_editor_lists_the_apps_in_the_menu_bar(cx: &mut TestAppContext) {
     let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
     click("Add rule", cx);
@@ -624,7 +626,7 @@ fn the_editor_lists_the_apps_in_the_menu_bar(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("Helper").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn an_edited_rule_keeps_its_identity(cx: &mut TestAppContext) {
     let (_, _, _, cx) = open_settings(Tab::Rules, fixtures::settings(), cx);
     click("Edit: While ffmpeg runs", cx);
@@ -657,7 +659,7 @@ fn an_edited_rule_keeps_its_identity(cx: &mut TestAppContext) {
     assert!(cx.windows().is_empty());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_battery_page_protects_the_battery(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_settings(Tab::Battery, Settings::default(), cx);
     awake.update(cx, |awake, cx| awake.start_for(Some(60), cx));
@@ -680,7 +682,7 @@ fn the_battery_page_protects_the_battery(cx: &mut TestAppContext) {
     assert!(guard.respects_low_power_mode && guard.needs_adapter);
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_app_asks_before_it_clears_the_history(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_settings(Tab::History, Settings::default(), cx);
     let count = |cx: &VisualTestContext| awake.read_with(cx, |awake, _| awake.history().len());
@@ -693,7 +695,7 @@ fn the_app_asks_before_it_clears_the_history(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("Clear history").is_none());
 }
 
-#[gpui::test]
+#[gpui_kit::test]
 fn the_history_contains_the_stopped_session(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
     click("1 hour", cx);

@@ -2,7 +2,7 @@
 
 use std::{any::Any, cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 
-use gpui::{App, AppContext as _, Entity};
+use gpui_kit::{App, AppContext as _, Entity};
 use jiff::{SignedDuration, Timestamp, ToSpan as _, ZonedDateTime, civil::date, tz::TimeZone};
 use yoake_core::{
     Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Entry, Load, Place, Power,

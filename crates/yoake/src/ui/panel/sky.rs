@@ -6,7 +6,7 @@
 
 use std::f32::consts::TAU;
 
-use gpui::{
+use gpui_kit::{
     Bounds, Canvas, Hsla, PathBuilder, Pixels, Point, Styled as _, Window, canvas, fill,
     linear_color_stop, linear_gradient, point, px, size,
 };

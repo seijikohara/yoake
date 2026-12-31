@@ -4,9 +4,9 @@ mod hero;
 mod sections;
 mod sky;
 
-use gpui::{
+use gpui_kit::{
     App, Context, Entity, FocusHandle, Pixels, Render, ScrollHandle, Size, Subscription, Window,
-    div, prelude::*, px, size,
+    component::ActiveTheme as _, div, prelude::*, px, size,
 };
 use jiff::{Timestamp, civil::Time};
 use yoake_macos::{ItemPosition, reduces_motion};
@@ -16,7 +16,7 @@ use crate::{
     awake::Awake,
     menu_bar,
     popover::{self, fit_to_content},
-    theme::{ActiveTheme as _, follow_appearance},
+    theme::{follow_appearance, glass},
     ui::{app_icons::AppIcons, components::window_root},
 };
 
@@ -56,7 +56,7 @@ pub fn open(position: ItemPosition, cx: &mut App) {
 
 /// Closes the panel, for example before a window opens.
 pub fn close(cx: &mut App) {
-    popover::close::<Panel>(cx);
+    popover::close(cx);
 }
 
 impl Panel {
@@ -134,7 +134,7 @@ impl Render for Panel {
         window_root(&theme)
             .track_focus(&self.focus)
             .on_action(|_: &CloseWindow, _, cx| cx.defer(close))
-            .bg(theme.glass)
+            .bg(glass(cx))
             .flex()
             .flex_col()
             .on_children_prepainted(|children, window, cx| {

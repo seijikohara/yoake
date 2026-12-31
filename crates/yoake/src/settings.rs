@@ -7,7 +7,7 @@
 
 use std::mem;
 
-use gpui::{App, Global};
+use gpui_kit::{App, Global};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use yoake_core::{Afterwards, BatteryGuard, Entry, Rule, Screen, Unfinished};

@@ -1,7 +1,8 @@
 //! The general settings.
 
-use gpui::{
-    App, Context, Div, Keystroke, Role, SharedString, Toggled, Window, div, prelude::*, px,
+use gpui_kit::{
+    App, Context, Div, Keystroke, Role, SharedString, Toggled, Window, component::Theme, div,
+    prelude::*, px,
 };
 use yoake_macos::{LoginItemStatus, Shortcut};
 
@@ -10,7 +11,6 @@ use crate::{
     actions::OpenWebsite,
     login_item, menu_bar,
     settings::{SESSION_LENGTHS, Settings, change},
-    theme::Theme,
     ui::components::{
         BUILD, Button, CONTROL_HEIGHT, VERSION, control, note, radio_group, surface,
         switch_control, tooltip, track,
@@ -24,11 +24,11 @@ const SHORTCUT_NAME: &str = "Shortcut to start or stop";
 /// Creates a line with a switch. A click on the text also changes the switch.
 pub(super) fn switch_setting(
     label: &'static str,
-    explanation: Option<(SharedString, gpui::Hsla)>,
+    explanation: Option<(SharedString, gpui_kit::Hsla)>,
     is_on: bool,
     theme: &Theme,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
-) -> gpui::Stateful<Div> {
+) -> gpui_kit::Stateful<Div> {
     switch_control(label, label, is_on, theme, on_change)
         // With the border of the focus ring, the distance is 12.
         .px(px(11.))
@@ -114,13 +114,13 @@ impl Preferences {
             )
     }
 
-    fn login_setting(&self, theme: &Theme, cx: &Context<Self>) -> gpui::Stateful<Div> {
+    fn login_setting(&self, theme: &Theme, cx: &Context<Self>) -> gpui_kit::Stateful<Div> {
         let explanation = match (&self.login_error, self.login_status) {
-            (Some(error), _) => Some((error.clone(), theme.critical)),
+            (Some(error), _) => Some((error.clone(), theme.danger)),
             (None, LoginItemStatus::Blocked) => Some((
                 "macOS blocks the start. Turn this on, and allow Yoake in the System Settings."
                     .into(),
-                theme.text_muted,
+                theme.muted_foreground,
             )),
             (None, LoginItemStatus::Off | LoginItemStatus::On) => None,
         };
@@ -156,13 +156,13 @@ impl Preferences {
         settings: &Settings,
         theme: &Theme,
         cx: &Context<Self>,
-    ) -> gpui::Stateful<Div> {
+    ) -> gpui_kit::Stateful<Div> {
         let text = match (self.is_recording, settings.shortcut()) {
             (true, _) => "Press the keys".to_owned(),
             (false, Some(shortcut)) => shortcut.label(),
             (false, None) => "None".to_owned(),
         };
-        let hover = theme.control_hover;
+        let hover = theme.secondary_hover;
         control("shortcut", Role::Button, SHORTCUT_NAME, theme)
             .aria_toggled(Toggled::from(self.is_recording))
             .aria_value(text.clone())
@@ -173,12 +173,10 @@ impl Preferences {
             .w(px(140.))
             .h(CONTROL_HEIGHT)
             .rounded(px(6.))
-            .bg(theme.control)
+            .bg(theme.secondary)
             .hover(move |style| style.bg(hover))
             .active(|style| style.opacity(0.7))
-            .when(self.is_recording, |this| {
-                this.border_color(theme.focus_ring)
-            })
+            .when(self.is_recording, |this| this.border_color(theme.ring))
             .tooltip(tooltip(
                 "Click and press the new keys. Delete removes the shortcut. Esc cancels.",
             ))
