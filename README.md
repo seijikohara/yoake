@@ -4,30 +4,31 @@
 
 # Yoake
 
-**Keep your Mac awake until the work is done**
+**Yoake keeps your Mac awake until the work is done**
 
 [![CI](https://github.com/seijikohara/yoake/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/seijikohara/yoake/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/seijikohara/yoake?label=release)](https://github.com/seijikohara/yoake/releases/latest)
 [![License](https://img.shields.io/github/license/seijikohara/yoake)](LICENSE)
 
-[Install](#install) | [User guide](docs/guide.md) | [Contribute](CONTRIBUTING.md)
+[Install](#install) | [First steps](#first-steps) | [Performance](#performance) | [Limits](#limits) | [User guide](docs/guide.md) | [Contribute](CONTRIBUTING.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dawn-dark.png">
-  <img src="docs/images/panel-dawn-light.png" alt="The panel with a sunrise and the title “Awake until cargo build ends”. Below it are the lengths of a session, the running commands, two switches, and two programs that also keep the Mac awake: Safari with a video and a backup of Time Machine." width="340">
+  <img src="docs/images/panel-dawn-light.png" alt="The panel with a sunrise and the title “Awake until cargo build ends”. The panel lists the lengths of a session, three running commands, and two switches. Two other programs keep the Mac awake: Safari plays a video, and Time Machine makes a backup." width="340">
 </picture>
 
 </div>
 
 Yoake is a menu bar app that controls the sleep of Macs with Apple silicon.
-It is a native app, written in Rust. [GPUI](https://gpui.rs) draws the windows on the GPU.
 
-- **An explanation for a Mac that stays awake:** Yoake lists the other programs that keep your Mac awake now. It gives the reason in plain words, such as "Time Machine makes a backup".
-- **Sessions that end with the work:** The Mac stays awake until a command in a terminal ends, an app quits, or the Mac has little work.
+- **Reasons for a Mac that stays awake:** Yoake lists the other programs that keep your Mac awake. Each program has a reason in plain words, such as "Time Machine makes a backup".
+- **Sessions that end with the work:** The Mac stays awake until a command in a terminal ends, an app quits, or the Mac has little work. A command with `sudo` is also possible.
 - **Sessions that end at a time:** Select a length from 15 minutes to 5 hours, a time of the day, or no end.
+- **Sessions after a restart:** If Yoake quits during a session, one click continues the session after the next start. The session needs an end time, a command, or an app as its end.
 - **Sleep after the work:** Yoake can let the Mac sleep when the session ends. A message gives you 15 seconds to cancel the sleep.
 - **Rules:** The Mac stays awake automatically while a condition is true. A condition can be an app, a command, a schedule, an external display, a power adapter, or busy processors.
 - **Protection of the battery:** The Mac can sleep below a charge that you select, in the low power mode, or without a power adapter.
+- **History:** Yoake lists the last sessions and the times in which a rule kept the Mac awake. The history stays on your Mac.
 - **Commands for scripts:** A script starts and stops a session with an address such as `yoake://start?for=90m`.
 - **No network access:** Yoake contains no cloud service, no account, and no telemetry.
 
@@ -111,17 +112,18 @@ gh attestation verify Yoake-arm64.zip --repo seijikohara/yoake
 
 ## First steps
 
-Yoake runs in the menu bar. Click the sun in the menu bar to open the panel:
+Yoake runs in the menu bar. To open the panel, click the sun in the menu bar.
 
 | Goal | Action |
 | --- | --- |
-| See what keeps the Mac awake | Read the list at the lower end of the panel |
-| Stay awake for one hour | Click **1 hour** |
-| Stay awake until a command ends | Start the command in a terminal, and click it below **Until this ends** |
-| Stay awake until an app quits | Click **An app quits**, and click the app |
-| Let the Mac sleep after the work | Turn on **Sleep when the session ends** |
-| End the session | Click **Stop** |
-| Start a session without a click | Click **Rules**, and add a rule |
+| See what keeps the Mac awake | Read the list at the lower end of the panel. |
+| Stay awake for one hour | Click **1 hour**. |
+| Stay awake until a command ends | Start the command in a terminal, and click the command below **Until this ends**. |
+| Stay awake until an app quits | Click **An app quits**, and click the app. |
+| Let the Mac sleep after the work | Turn on **Sleep when the session ends**. |
+| End the session | Click **Stop**. |
+| Continue a session after a restart | Click the line below **Continue the last session**. |
+| Start a session without a click | Click **Rules**, and add a rule. |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-rules-dark.png">
@@ -138,30 +140,49 @@ The [user guide](docs/guide.md) explains the panel, the rules, the settings, and
 | In the menu bar | CPU time in 10 min | 0.02 s |
 | On the disk | Size of the app | 14 MB |
 
-The values come from a release build on December 31, 2026. These conditions apply:
+Without a session and without rules, a closed panel needs no timer. Yoake then waits until macOS reports a change.
 
-- **Mac:** Apple M2 Pro with 32 GB of memory and macOS 26.7.5.
-- **Memory:** The physical footprint that the command `footprint` reports.
+<details>
+<summary>Conditions of the measurement</summary>
+
+- **Build:** A release build on December 31, 2026
+- **Mac:** Apple M2 Pro with 32 GB of memory and macOS 26.7.5
+- **Memory:** The physical footprint that the command `footprint` reports
 - **In the menu bar:** No session is active, and the settings contain no rules.
 
-Without a session and without rules, a closed panel needs no timer. Yoake then waits until macOS reports a change.
+</details>
 
 ## Limits
 
-- **Closed lid:** A notebook sleeps when you close its lid, also during a session. To change this behavior, an app needs administrator rights, which Yoake does not request.
+### Sleep
+
+- **Closed lid:** A notebook sleeps when you close its lid, also during a session. Only an app with administrator rights can change the behavior, and Yoake does not request administrator rights.
 - **Other reasons for sleep:** Yoake prevents only the sleep after a time without input. The Mac still sleeps if you select **Sleep** in the Apple menu or if the battery is empty.
-- **Commands in the list:** The panel lists only the commands that you started in a terminal with your own account.
-- **Commands with `sudo`:** The panel shows only the name of the program, because macOS hides the arguments. A shell, `ssh`, or a script that a shell runs is not in the list with `sudo`, because Yoake cannot recognize its end.
-- **Names of commands:** A Java program appears as `java` if its name has more than 24 characters, looks like a password, or comes from an argument file.
-- **Secrets in commands:** Yoake shows the first words of a command and leaves out options and probable passwords. It cannot recognize a short secret that you pass as a normal argument. The history and the command `pmset -g assertions` then also show the secret.
-- **Little work:** Yoake measures the processors, the network, and the disks, but not the graphics processor. A download below 100 kB/s or a copy below 2 MB/s counts as little work.
-- **Delay of a rule:** Yoake looks for commands every 10 seconds, so a rule can miss a short command. A rule for busy processors ends 60 to 70 seconds after the work.
+- **Input:** Yoake does not move the pointer to simulate input.
+- **Other programs:** Yoake derives each reason from the name of the program and the name of its request. Yoake cannot end the request of another program.
+
+### Commands and apps
+
+- **Commands in the list:** The panel lists only the commands that you started in a terminal with your own account. The reason is that the list shows the work that you wait for.
+- **Commands with `sudo`:** The panel shows only the name of the program, because macOS hides the arguments.
+- **Shells with `sudo`:** The panel leaves out a shell, a script that a shell runs, and `ssh`. Each of them can also wait for your input, so Yoake cannot recognize whether the command ends.
+- **Names of Java programs:** Yoake shows `java` for a name that is uncertain or that can be a secret. Examples are a name with more than 24 characters, a name that looks like a password, and a name in an argument file.
+- **Secrets in commands:** Yoake shows the first words of a command, but no options and no text that looks like a password. Yoake cannot recognize a short secret that you pass as a normal argument. The panel, the history, and the output of `pmset -g assertions` then show the secret.
 - **Apps without an icon in the Dock:** The lists also contain background programs of other developers, because macOS does not tell which apps have an icon in the menu bar.
-- **Other programs:** Yoake derives the reasons from the names of the programs and their requests. It cannot end these requests.
+
+### Little work and rules
+
+- **Little work:** Yoake measures the processors, the network, and the disks, but not the graphics processor. Work that uses only the graphics processor therefore counts as little work.
+- **Small transfers:** A download below 100 kB/s or a copy below 2 MB/s counts as little work, because messages, logs, and caches also cause traffic.
+- **Short commands:** A rule can miss a command that runs for less than 10 seconds. Yoake looks for commands only every 10 seconds, because each check needs energy.
+- **End of a rule for busy processors:** The rule ends 60 to 70 seconds after the work, because most work has short pauses.
+
+### End of Yoake and history
+
+- **End of the app:** A session ends when Yoake quits, because macOS then ends the request to stay awake. A session continues only after your click.
+- **Sessions that cannot continue:** Yoake can continue only a session with a known end time, a running command, or a running app. A session without an end or until the Mac has little work cannot continue.
+- **Crash:** Yoake saves the time every 5 minutes. After a crash, the end of an entry in the history can therefore be up to 5 minutes too early.
 - **History:** The history contains the last 250 sessions and the last 250 active times of rules. The limit keeps the file below 400 kB, also if the Mac slept many times in each session.
-- **End of the app:** A session ends when Yoake quits. After the next start, one click in the panel continues it. A session without an end, or with an end after little work, cannot continue.
-- **Unexpected end of the app:** Yoake saves the time every 5 minutes. After a crash, the end in the history can be up to 5 minutes too early.
-- **Not included:** Yoake does not move the pointer to simulate input.
 
 ## Prior art
 
@@ -172,7 +193,7 @@ Without a session and without rules, a closed panel needs no timer. Yoake then w
 | [KeepingYouAwake](https://keepingyouawake.app) | Fixed lengths of a session, and an end at a low charge of the battery |
 | `caffeinate` in macOS | A request to stay awake that ends with a process |
 
-Yoake is an independent project. It contains no code from these products.
+Yoake is an independent project and contains no code from the listed products.
 
 ## License
 
