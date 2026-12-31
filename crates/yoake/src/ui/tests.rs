@@ -814,6 +814,46 @@ fn the_app_asks_before_it_clears_the_history(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_keys_close_the_question_without_a_loss(cx: &mut TestAppContext) {
+    let (_, awake, _, cx) = open_settings(Tab::History, Settings::default(), cx);
+    for key in ["escape", "enter"] {
+        click("Clear history", cx);
+        assert!(control("Cancel", cx).is_some());
+        press(key, cx);
+        cx.executor().advance_clock(DIALOG_TIME);
+        cx.run_until_parked();
+        // The window of the settings stays open.
+        assert!(control("Cancel", cx).is_none());
+        assert!(control("Clear history", cx).is_some());
+        let count = awake.read_with(cx, |awake, _| awake.history().len());
+        assert_eq!(count, fixtures::history().len());
+    }
+}
+
+#[gpui_kit::test]
+fn the_keys_select_a_page_and_the_days(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open_settings(Tab::General, Settings::default(), cx);
+    cx.simulate_keystrokes("tab right");
+    assert!(control("Add rule", cx).is_none());
+    press("space", cx);
+    click("Add rule", cx);
+    click("Days and times", cx);
+    // The days follow the conditions in the order of the focus.
+    cx.simulate_keystrokes("tab tab right");
+    press("space", cx);
+    click("Save rule", cx);
+    let condition = settings(cx).rules.pop().unwrap().condition;
+    let Condition::Schedule(schedule) = condition else {
+        panic!("the rule has another condition: {condition:?}");
+    };
+    assert_ne!(schedule.days, Days::WORKDAYS);
+    assert_eq!(
+        (schedule.from, schedule.to),
+        (time(9, 0, 0, 0), time(18, 0, 0, 0))
+    );
+}
+
+#[gpui_kit::test]
 fn the_history_contains_the_stopped_session(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
     click("1 hour", cx);
