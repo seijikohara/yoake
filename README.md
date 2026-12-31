@@ -138,7 +138,7 @@ The [user guide](docs/guide.md) explains the panel, the rules, the settings, and
 | --- | --- | --- |
 | In the menu bar | Memory | 18 MB |
 | In the menu bar | CPU time in 10 min | 0.02 s |
-| On the disk | Size of the app | 23 MB |
+| On the disk | Size of the app | 22 MB |
 
 Without a session and without rules, a closed panel needs no timer. Yoake then waits until macOS reports a change.
 
