@@ -3,8 +3,11 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, AppContext as _, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render, Size,
-    TestAppContext, VisualTestContext, base::Root, px, size,
+    App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render, Size,
+    TestAppContext, VisualTestContext,
+    base::Root,
+    px, size,
+    test::{TestQueryExt as _, TestWindowExt as _},
 };
 use jiff::{SignedDuration, civil::time};
 use yoake_core::{
@@ -61,10 +64,19 @@ fn open<V: Render + 'static>(
     (view, cx)
 }
 
+/// Returns the place of the control with this name for VoiceOver. A control that
+/// is the last one is in front of the others.
+fn control(name: &'static str, cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    let bounds = cx.update(|window, cx| {
+        window.render_frame(cx);
+        let control = window.find_all_by_label(name).pop()?;
+        Some(control.bounds())
+    });
+    bounds.or_else(|| cx.debug_bounds(name))
+}
+
 fn click(name: &'static str, cx: &mut VisualTestContext) {
-    let bounds = cx
-        .debug_bounds(name)
-        .unwrap_or_else(|| panic!("the window has no control {name:?}"));
+    let bounds = control(name, cx).unwrap_or_else(|| panic!("the window has no control {name:?}"));
     cx.simulate_click(bounds.center(), Modifiers::default());
 }
 
@@ -106,7 +118,7 @@ fn end(awake: &Entity<Awake>, cx: &VisualTestContext) -> Option<String> {
 #[gpui_kit::test]
 fn one_click_starts_a_session(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
-    assert!(cx.debug_bounds("Stop").is_none());
+    assert!(control("Stop", cx).is_none());
     click("30 min", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until 23:18"));
     assert_eq!(mac.0.borrow().requests, [Screen::MayTurnOff]);
@@ -120,7 +132,7 @@ fn one_click_starts_a_session(cx: &mut TestAppContext) {
 
     click("No end", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until you stop it"));
-    assert!(cx.debug_bounds("Add 30 min").is_none());
+    assert!(control("Add 30 min", cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -143,7 +155,7 @@ fn one_click_continues_the_last_session(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("tab");
     press("enter", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until 23:48"));
-    assert!(cx.debug_bounds("Continue: Until 23:48").is_none());
+    assert!(control("Continue: Until 23:48", cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -162,7 +174,7 @@ fn the_time_moves_in_quarters_of_an_hour(cx: &mut TestAppContext) {
     click("Start", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until 23:15"));
 
-    let button = cx.debug_bounds("Until: later").unwrap().center();
+    let button = control("Until: later", cx).unwrap().center();
     cx.simulate_click(button, Modifiers::shift());
     click("Start", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until 00:15"));
@@ -186,10 +198,10 @@ fn the_mac_sleeps_after_a_command(cx: &mut TestAppContext) {
     awake.update(cx, Awake::refresh);
     cx.run_until_parked();
     assert_eq!(end(&awake, cx), None);
-    assert!(cx.debug_bounds("Until cargo build ends").is_none());
+    assert!(control("Until cargo build ends", cx).is_none());
     click("Stay awake", cx);
     assert!(!awake.read_with(cx, |awake, _| awake.sleeps_soon()));
-    assert!(cx.debug_bounds("Stay awake").is_none());
+    assert!(control("Stay awake", cx).is_none());
     assert_eq!(mac.0.borrow().sleeps, 0);
 }
 
@@ -198,7 +210,7 @@ fn the_panel_repeats_a_rejected_request(cx: &mut TestAppContext) {
     let (mac, awake, _, cx) = open_panel(cx);
     mac.0.borrow_mut().rejects_requests = true;
     click("1 hour", cx);
-    assert!(cx.debug_bounds("Add 30 min").is_none());
+    assert!(control("Add 30 min", cx).is_none());
     click("Try again", cx);
     assert!(!awake.read_with(cx, |awake, _| awake.is_awake()));
 
@@ -206,16 +218,16 @@ fn the_panel_repeats_a_rejected_request(cx: &mut TestAppContext) {
     click("Try again", cx);
     assert_eq!(mac.0.borrow().requests, [Screen::MayTurnOff]);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until 23:48"));
-    assert!(cx.debug_bounds("Try again").is_none());
+    assert!(control("Try again", cx).is_none());
 
     // An earlier request can still keep the Mac awake. The user can also give up.
     mac.0.borrow_mut().rejects_requests = true;
     click("Keep the displays on", cx);
     assert!(awake.read_with(cx, |awake, _| awake.is_awake()));
-    assert!(cx.debug_bounds("Try again").is_some());
+    assert!(control("Try again", cx).is_some());
     click("Stop", cx);
     assert_eq!(end(&awake, cx), None);
-    assert!(cx.debug_bounds("Stop").is_none());
+    assert!(control("Stop", cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -307,17 +319,17 @@ fn a_message_appears_after_the_user_closes_the_countdown(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn the_mac_waits_for_an_app_or_little_work(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_panel(cx);
-    assert!(cx.debug_bounds("Until Safari quits").is_none());
+    assert!(control("Until Safari quits", cx).is_none());
     click("An app quits", cx);
     click("Until Safari quits", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until Safari quits"));
-    let dock = cx.debug_bounds("Until Xcode quits").unwrap();
-    let menu_bar = cx.debug_bounds("Until Beacon quits").unwrap();
+    let dock = control("Until Xcode quits", cx).unwrap();
+    let menu_bar = control("Until Beacon quits", cx).unwrap();
     // The heading of the apps outside the Dock is between both lines.
     assert!(menu_bar.top() > dock.bottom());
-    assert!(cx.debug_bounds("Until Helper quits").is_none());
+    assert!(control("Until Helper quits", cx).is_none());
     click("An app quits", cx);
-    assert!(cx.debug_bounds("Until Safari quits").is_none());
+    assert!(control("Until Safari quits", cx).is_none());
 
     click("This Mac has little work", cx);
     let until = awake.read_with(cx, |awake, _| awake.session().unwrap().until.clone());
@@ -418,16 +430,16 @@ fn the_sun_rises_only_at_the_start_of_a_session(cx: &mut TestAppContext) {
 fn a_low_display_shows_the_sky_and_the_commands(cx: &mut TestAppContext) {
     const HEIGHT: Pixels = px(420.);
     let (_, _, panel, cx) = open_panel(cx);
-    let complete = cx.debug_bounds("Quit Yoake").unwrap().bottom();
+    let complete = control("Quit Yoake", cx).unwrap().bottom();
     assert!(complete > HEIGHT);
     panel.update(cx, |panel, cx| {
         panel.max_height = HEIGHT;
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("Quit Yoake").unwrap().bottom() < HEIGHT);
+    assert!(control("Quit Yoake", cx).unwrap().bottom() < HEIGHT);
     click("15 min", cx);
-    assert!(cx.debug_bounds("Stop").is_some());
+    assert!(control("Stop", cx).is_some());
 }
 
 // The settings
@@ -459,14 +471,14 @@ fn the_rules_command_opens_the_page_with_the_rules(cx: &mut TestAppContext) {
         .expect("the settings are open");
     let mut window = VisualTestContext::from_window(window, &cx.cx);
     window.run_until_parked();
-    assert!(window.debug_bounds("Add rule").is_some());
+    assert!(control("Add rule", &mut window).is_some());
 
     // The open window shows another page instead of a second window.
     window
         .cx
         .update(|cx| preferences::show_tab(Tab::History, cx));
     window.run_until_parked();
-    assert!(window.debug_bounds("Clear history").is_some());
+    assert!(control("Clear history", &mut window).is_some());
     // The panel is the other window.
     assert_eq!(window.windows().len(), 2);
 }
@@ -485,7 +497,7 @@ fn the_general_page_changes_the_settings(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_user_can_remove_the_shortcut(cx: &mut TestAppContext) {
-    const FIELD: &str = "Shortcut to start or stop";
+    const FIELD: &str = "Shortcut to start or stop: ⌃⌥⌘Y";
     let (_, _, _, cx) = open_settings(Tab::General, fixtures::settings(), cx);
     click(FIELD, cx);
     cx.simulate_keystrokes("escape");
@@ -620,10 +632,10 @@ fn the_editor_offers_every_condition(cx: &mut TestAppContext) {
 fn the_editor_lists_the_apps_in_the_menu_bar(cx: &mut TestAppContext) {
     let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
     click("Add rule", cx);
-    let dock = cx.debug_bounds("Xcode").unwrap();
-    let menu_bar = cx.debug_bounds("Beacon").unwrap();
+    let dock = control("Xcode", cx).unwrap();
+    let menu_bar = control("Beacon", cx).unwrap();
     assert!(menu_bar.top() > dock.bottom());
-    assert!(cx.debug_bounds("Helper").is_none());
+    assert!(control("Helper", cx).is_none());
 }
 
 #[gpui_kit::test]
@@ -642,7 +654,7 @@ fn an_edited_rule_keeps_its_identity(cx: &mut TestAppContext) {
     click("Edit: Monday to Friday, 09:00 to 18:00", cx);
     click("Sat", cx);
     cx.simulate_keystrokes("escape");
-    assert!(cx.debug_bounds("Save").is_none());
+    assert!(control("Save", cx).is_none());
     let schedule = Schedule {
         days: Days::WORKDAYS,
         from: time(9, 0, 0, 0),
@@ -692,7 +704,7 @@ fn the_app_asks_before_it_clears_the_history(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert_eq!(count(cx), remaining);
     }
-    assert!(cx.debug_bounds("Clear history").is_none());
+    assert!(control("Clear history", cx).is_none());
 }
 
 #[gpui_kit::test]

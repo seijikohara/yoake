@@ -6,7 +6,7 @@ mod sky;
 
 use gpui_kit::{
     App, Context, Entity, FocusHandle, Pixels, Render, ScrollHandle, Size, Subscription, Window,
-    component::ActiveTheme as _, div, prelude::*, px, size,
+    div, prelude::*, px, size,
 };
 use jiff::{Timestamp, civil::Time};
 use yoake_macos::{ItemPosition, reduces_motion};
@@ -106,7 +106,6 @@ impl Panel {
 
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let sections = div()
             .id("sections")
             .flex()
@@ -116,12 +115,12 @@ impl Render for Panel {
             .p_4()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .children(self.last_session(&theme, cx))
-            .child(self.durations(&theme, cx))
-            .child(self.clock(&theme, cx))
-            .child(self.work(&theme, cx))
-            .child(self.switches(&theme, cx))
-            .children(self.other_programs(&theme, cx));
+            .children(self.last_session(cx))
+            .child(self.durations(cx))
+            .child(self.clock(cx))
+            .child(self.work(cx))
+            .child(self.switches(cx))
+            .children(self.other_programs(cx));
         let content = div()
             .flex()
             .flex_col()
@@ -130,8 +129,8 @@ impl Render for Panel {
             .max_h(self.max_height)
             .child(self.hero(cx))
             .child(sections)
-            .child(self.footer(&theme, cx));
-        window_root(&theme)
+            .child(self.footer(cx));
+        window_root(cx)
             .track_focus(&self.focus)
             .on_action(|_: &CloseWindow, _, cx| cx.defer(close))
             .bg(glass(cx))

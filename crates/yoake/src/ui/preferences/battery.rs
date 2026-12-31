@@ -1,13 +1,15 @@
 //! The settings that protect the battery.
 
-use gpui_kit::{Context, Div, Hsla, Role, component::Theme, div, prelude::*, px, relative};
+use gpui_kit::{
+    App, Context, Div, Hsla, Role, component::ActiveTheme as _, div, prelude::*, px, relative,
+};
 use yoake_core::{Power, PowerSource};
 
 use super::{Preferences, general::switch_setting, setting};
 use crate::{
     awake::{Awake, describe_objection},
     settings::{Settings, change},
-    theme::tabular_digits,
+    theme::{TITLE, tabular_digits},
     ui::components::{note, radio_group, surface},
 };
 
@@ -21,7 +23,7 @@ const LIMITS: [(Option<u8>, &str); 5] = [
 ];
 
 impl Preferences {
-    pub(super) fn battery(&self, theme: &Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn battery(&self, cx: &Context<Self>) -> Div {
         let guard = cx.global::<Settings>().guard;
         let power = self.awake.read(cx).power();
         let selected = LIMITS
@@ -33,11 +35,11 @@ impl Preferences {
             &LIMITS,
             selected,
             |(_, label)| label,
-            theme,
+            cx,
             |(limit, _), _, cx| change(cx, |settings| settings.guard.minimum_charge = limit),
         );
         let result = describe_effect(self.awake.read(cx));
-        let muted = theme.muted_foreground;
+        let muted = cx.theme().muted_foreground;
         div()
             .flex()
             .flex_col()
@@ -50,23 +52,23 @@ impl Preferences {
                     .flex_col()
                     .gap_2()
                     .px_3()
-                    .child(charge(power, guard.minimum_charge, theme))
-                    .child(note(result, theme)),
+                    .child(charge(power, guard.minimum_charge, cx))
+                    .child(note(result, cx)),
             )
             .child(
-                surface(theme)
+                surface(cx)
                     .py_1()
                     .child(setting(
                         "Lowest charge",
                         Some("Below it, this Mac can sleep.".into()),
-                        theme,
+                        cx,
                         limits,
                     ))
                     .child(switch_setting(
                         "Allow sleep in the low power mode",
                         Some(("Also with a power adapter.".into(), muted)),
                         guard.respects_low_power_mode,
-                        theme,
+                        cx,
                         |is_on, _, cx| {
                             change(cx, |settings| {
                                 settings.guard.respects_low_power_mode = is_on
@@ -77,7 +79,7 @@ impl Preferences {
                         "Stay awake only with a power adapter",
                         Some(("Without the adapter, this Mac can sleep.".into(), muted)),
                         guard.needs_adapter,
-                        theme,
+                        cx,
                         |is_on, _, cx| change(cx, |settings| settings.guard.needs_adapter = is_on),
                     )),
             )
@@ -101,7 +103,7 @@ fn describe_effect(awake: &Awake) -> String {
 }
 
 /// Shows the charge of the battery and the limit on one scale.
-fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
+fn charge(power: Power, limit: Option<u8>, cx: &App) -> Div {
     let source = match power.source {
         PowerSource::Adapter => "Power adapter",
         PowerSource::Battery => "Battery",
@@ -111,10 +113,10 @@ fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
     let Some(charge) = power.charge else {
         return div()
             .child("This Mac has no battery")
-            .child(note(state, theme));
+            .child(note(state, cx));
     };
     let part = |percent: u8| relative(f32::from(percent.min(100)) / 100.);
-    let mark: Hsla = theme.foreground;
+    let mark: Hsla = cx.theme().foreground;
     div()
         .flex()
         .flex_col()
@@ -126,13 +128,13 @@ fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
                 .gap_2()
                 .child(
                     div()
-                        .text_size(px(21.))
+                        .text_size(TITLE)
                         .line_height(relative(1.2))
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .font_features(tabular_digits())
                         .child(format!("{charge}%")),
                 )
-                .child(div().text_color(theme.muted_foreground).child(state)),
+                .child(div().text_color(cx.theme().muted_foreground).child(state)),
         )
         .child(
             div()
@@ -145,13 +147,13 @@ fn charge(power: Power, limit: Option<u8>, theme: &Theme) -> Div {
                 .relative()
                 .h(px(8.))
                 .rounded_full()
-                .bg(theme.secondary_hover)
+                .bg(cx.theme().secondary_hover)
                 .child(
                     div()
                         .h_full()
                         .w(part(charge))
                         .rounded_full()
-                        .bg(theme.muted_foreground),
+                        .bg(cx.theme().muted_foreground),
                 )
                 .children(limit.map(|limit| {
                     div()

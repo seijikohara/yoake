@@ -1,7 +1,7 @@
 //! The general settings.
 
 use gpui_kit::{
-    App, Context, Div, Keystroke, Role, SharedString, Toggled, Window, component::Theme, div,
+    App, Context, Div, Keystroke, SharedString, Window, component::ActiveTheme as _, div,
     prelude::*, px,
 };
 use yoake_macos::{LoginItemStatus, Shortcut};
@@ -12,8 +12,7 @@ use crate::{
     login_item, menu_bar,
     settings::{SESSION_LENGTHS, Settings, change},
     ui::components::{
-        BUILD, Button, CONTROL_HEIGHT, VERSION, control, note, radio_group, surface,
-        switch_control, tooltip, track,
+        BUILD, VERSION, button, note, radio_group, surface, switch_control, tooltip, track,
     },
 };
 
@@ -26,10 +25,10 @@ pub(super) fn switch_setting(
     label: &'static str,
     explanation: Option<(SharedString, gpui_kit::Hsla)>,
     is_on: bool,
-    theme: &Theme,
+    cx: &App,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::Stateful<Div> {
-    switch_control(label, label, is_on, theme, on_change)
+    switch_control(label, label, is_on, cx, on_change)
         // With the border of the focus ring, the distance is 12.
         .px(px(11.))
         .py_2()
@@ -38,13 +37,13 @@ pub(super) fn switch_setting(
                 .flex_1()
                 .min_w_0()
                 .child(label)
-                .children(explanation.map(|(text, color)| note(text, theme).text_color(color))),
+                .children(explanation.map(|(text, color)| note(text, cx).text_color(color))),
         )
-        .child(track(is_on, theme))
+        .child(track(is_on, cx))
 }
 
 impl Preferences {
-    pub(super) fn general(&self, theme: &Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn general(&self, cx: &Context<Self>) -> Div {
         let settings = cx.global::<Settings>();
         let version = match BUILD {
             Some(build) => format!("Yoake {VERSION} ({build})"),
@@ -59,7 +58,7 @@ impl Preferences {
             &SESSION_LENGTHS,
             selected,
             |(_, label)| label,
-            theme,
+            cx,
             |(minutes, _), _, cx| change(cx, |settings| settings.quick_minutes = minutes),
         );
         div()
@@ -69,25 +68,25 @@ impl Preferences {
             .px_6()
             .py_4()
             .child(
-                surface(theme)
+                surface(cx)
                     .py_1()
-                    .child(self.login_setting(theme, cx))
+                    .child(self.login_setting(cx))
                     .child(switch_setting(
                         "Show the remaining time in the menu bar",
                         None,
                         settings.shows_time,
-                        theme,
+                        cx,
                         |is_on, _, cx| change(cx, |settings| settings.shows_time = is_on),
                     )),
             )
             .child(
-                surface(theme)
+                surface(cx)
                     .py_1()
                     .child(setting(
                         SHORTCUT_NAME,
                         Some("It works in every app.".into()),
-                        theme,
-                        self.shortcut_field(settings, theme, cx),
+                        cx,
+                        self.shortcut_field(settings, cx),
                     ))
                     .child(
                         div()
@@ -106,21 +105,22 @@ impl Preferences {
                     .items_center()
                     .justify_between()
                     .px_3()
-                    .child(note(version, theme))
+                    .child(note(version, cx))
                     .child(
-                        Button::new("website", "Yoake on GitHub")
+                        button("website", "Yoake on GitHub")
+                            .outline()
                             .on_click(|_, _, cx| cx.dispatch_action(&OpenWebsite)),
                     ),
             )
     }
 
-    fn login_setting(&self, theme: &Theme, cx: &Context<Self>) -> gpui_kit::Stateful<Div> {
+    fn login_setting(&self, cx: &Context<Self>) -> gpui_kit::Stateful<Div> {
         let explanation = match (&self.login_error, self.login_status) {
-            (Some(error), _) => Some((error.clone(), theme.danger)),
+            (Some(error), _) => Some((error.clone(), cx.theme().danger)),
             (None, LoginItemStatus::Blocked) => Some((
                 "macOS blocks the start. Turn this on, and allow Yoake in the System Settings."
                     .into(),
-                theme.muted_foreground,
+                cx.theme().muted_foreground,
             )),
             (None, LoginItemStatus::Off | LoginItemStatus::On) => None,
         };
@@ -129,7 +129,7 @@ impl Preferences {
             LOGIN_ITEM_NAME,
             explanation,
             self.login_status == LoginItemStatus::On,
-            theme,
+            cx,
             move |is_enabled, _, cx| {
                 // The window exists while the user clicks on it.
                 let _ = preferences.update(cx, |this, cx| this.change_login_item(is_enabled, cx));
@@ -151,37 +151,28 @@ impl Preferences {
         self.update_login_status(cx);
     }
 
-    fn shortcut_field(
-        &self,
-        settings: &Settings,
-        theme: &Theme,
-        cx: &Context<Self>,
-    ) -> gpui_kit::Stateful<Div> {
+    fn shortcut_field(&self, settings: &Settings, cx: &Context<Self>) -> gpui_kit::Stateful<Div> {
         let text = match (self.is_recording, settings.shortcut()) {
             (true, _) => "Press the keys".to_owned(),
             (false, Some(shortcut)) => shortcut.label(),
             (false, None) => "None".to_owned(),
         };
-        let hover = theme.secondary_hover;
-        control("shortcut", Role::Button, SHORTCUT_NAME, theme)
-            .aria_toggled(Toggled::from(self.is_recording))
-            .aria_value(text.clone())
-            .flex()
+        // The library has no field that records a shortcut, so the app reads the keys.
+        div()
+            .id("shortcut-field")
             .flex_none()
-            .items_center()
-            .justify_center()
-            .w(px(140.))
-            .h(CONTROL_HEIGHT)
-            .rounded(px(6.))
-            .bg(theme.secondary)
-            .hover(move |style| style.bg(hover))
-            .active(|style| style.opacity(0.7))
-            .when(self.is_recording, |this| this.border_color(theme.ring))
             .tooltip(tooltip(
                 "Click and press the new keys. Delete removes the shortcut. Esc cancels.",
             ))
-            .on_click(cx.listener(|this, _, window, cx| this.record(window, cx)))
-            .child(text)
+            .child(
+                button("shortcut", text.clone())
+                    .outline()
+                    .accessibility_label(format!("{SHORTCUT_NAME}: {text}"))
+                    .toggled(self.is_recording)
+                    .w(px(140.))
+                    .when(self.is_recording, |this| this.border_color(cx.theme().ring))
+                    .on_click(cx.listener(|this, _, window, cx| this.record(window, cx))),
+            )
     }
 
     fn record(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,7 +1,8 @@
 //! The ended sessions and the ended periods of rules.
 
 use gpui_kit::{
-    Context, Div, FontWeight, PromptLevel, Window, component::Theme, div, prelude::*, px, relative,
+    App, Context, Div, FontWeight, PromptLevel, Window, component::ActiveTheme as _, div,
+    prelude::*, relative,
 };
 use jiff::{SignedDuration, ZonedDateTime, tz::TimeZone};
 use yoake_core::{Afterwards, Entry, clock, duration, time_awake};
@@ -9,8 +10,8 @@ use yoake_core::{Afterwards, Entry, clock, duration, time_awake};
 use super::Preferences;
 use crate::{
     awake::{describe_end, describe_entry},
-    theme::tabular_digits,
-    ui::components::{Button, note, surface},
+    theme::{TITLE, tabular_digits},
+    ui::components::{button, note, surface},
 };
 
 /// The period of the total.
@@ -30,7 +31,7 @@ fn describe_start(start: &ZonedDateTime, now: &ZonedDateTime) -> String {
 }
 
 impl Preferences {
-    pub(super) fn history(&self, theme: &Theme, cx: &Context<Self>) -> Div {
+    pub(super) fn history(&self, cx: &Context<Self>) -> Div {
         let awake = self.awake.read(cx);
         let history = awake.history();
         let now = &awake.observation().now;
@@ -39,15 +40,15 @@ impl Preferences {
             return page.px_8().gap_0().child("No history yet").child(note(
                 "A session appears here after its end, and also the time in which a rule kept \
                  this Mac awake.",
-                theme,
+                cx,
             ));
         }
         let end = now.timestamp();
         let total = duration(time_awake(history, end - WEEK, end));
         let last = history.len() - 1;
         let entries = history.iter().enumerate().map(|(index, entry)| {
-            line(entry, now, theme).when(index < last, |this| {
-                this.border_b_1().border_color(theme.border)
+            line(entry, now, cx).when(index < last, |this| {
+                this.border_b_1().border_color(cx.theme().border)
             })
         });
         page.child(
@@ -60,20 +61,21 @@ impl Preferences {
                         .flex_1()
                         .child(
                             div()
-                                .text_size(px(21.))
+                                .text_size(TITLE)
                                 .line_height(relative(1.2))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .font_features(tabular_digits())
                                 .child(total),
                         )
-                        .child(note("Sessions and rules in the last 7 days", theme)),
+                        .child(note("Sessions and rules in the last 7 days", cx)),
                 )
                 .child(
-                    Button::new("clear-history", "Clear history")
+                    button("clear-history", "Clear history")
+                        .outline()
                         .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
                 ),
         )
-        .child(surface(theme).children(entries))
+        .child(surface(cx).children(entries))
     }
 
     fn clear(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -107,7 +109,7 @@ fn describe_result(entry: &Entry) -> String {
     }
 }
 
-fn line(entry: &Entry, now: &ZonedDateTime, theme: &Theme) -> Div {
+fn line(entry: &Entry, now: &ZonedDateTime, cx: &App) -> Div {
     let start = entry.started_at().to_zoned_datetime(TimeZone::system());
     div()
         .flex()
@@ -120,7 +122,7 @@ fn line(entry: &Entry, now: &ZonedDateTime, theme: &Theme) -> Div {
                 .flex_1()
                 .min_w_0()
                 .child(div().truncate().child(describe_entry(entry)))
-                .child(note(describe_result(entry), theme)),
+                .child(note(describe_result(entry), cx)),
         )
         .child(
             div()
@@ -130,7 +132,7 @@ fn line(entry: &Entry, now: &ZonedDateTime, theme: &Theme) -> Div {
                 .child(duration(
                     entry.ended_at().duration_since(entry.started_at()),
                 ))
-                .child(note(describe_start(&start, now), theme)),
+                .child(note(describe_start(&start, now), cx)),
         )
 }
 

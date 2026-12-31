@@ -9,16 +9,13 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, FocusHandle, KeystrokeEvent, Pixels, Render, Role,
-    SharedString, Size, Stateful, Subscription, Window,
-    component::{ActiveTheme as _, Theme},
-    div,
-    prelude::*,
-    px, size,
+    SharedString, Size, Stateful, Subscription, Window, component::ActiveTheme as _, div,
+    prelude::*, px, size,
 };
 use yoake_macos::LoginItemStatus;
 
 use crate::{
-    assets::Icon,
+    assets::IconName,
     awake::Awake,
     login_item::{LoginItem, MainApp},
     menu_bar,
@@ -59,12 +56,12 @@ impl Tab {
         }
     }
 
-    const fn icon(self) -> Icon {
+    const fn icon(self) -> IconName {
         match self {
-            Self::General => Icon::Settings,
-            Self::Rules => Icon::Rules,
-            Self::Battery => Icon::Bolt,
-            Self::History => Icon::History,
+            Self::General => IconName::Settings,
+            Self::Rules => IconName::SlidersHorizontal,
+            Self::Battery => IconName::Zap,
+            Self::History => IconName::RotateCcwClock,
         }
     }
 }
@@ -181,16 +178,16 @@ impl Preferences {
         }
     }
 
-    fn tabs(&self, theme: &Theme, cx: &Context<Self>) -> Stateful<Div> {
+    fn tabs(&self, cx: &Context<Self>) -> Stateful<Div> {
         let tabs = Tab::ALL.map(|tab| {
             let is_selected = tab == self.tab;
-            let hover = theme.accent;
+            let hover = cx.theme().accent;
             let color = if is_selected {
-                theme.foreground
+                cx.theme().foreground
             } else {
-                theme.muted_foreground
+                cx.theme().muted_foreground
             };
-            control(tab.label(), Role::Tab, tab.label(), theme)
+            control(tab.label(), Role::Tab, tab.label(), cx)
                 .aria_selected(is_selected)
                 .flex()
                 .items_center()
@@ -199,7 +196,7 @@ impl Preferences {
                 .px_3()
                 .rounded(px(6.))
                 .text_color(color)
-                .when(is_selected, |this| this.bg(theme.secondary))
+                .when(is_selected, |this| this.bg(cx.theme().secondary))
                 .when(!is_selected, |this| {
                     this.hover(move |style| style.bg(hover))
                 })
@@ -226,7 +223,7 @@ impl Preferences {
 fn setting(
     label: &'static str,
     explanation: Option<SharedString>,
-    theme: &Theme,
+    cx: &App,
     control: impl IntoElement,
 ) -> Div {
     div()
@@ -240,27 +237,26 @@ fn setting(
                 .flex_1()
                 .min_w_0()
                 .child(label)
-                .children(explanation.map(|text| note(text, theme))),
+                .children(explanation.map(|text| note(text, cx))),
         )
         .child(control)
 }
 
 impl Render for Preferences {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let page: AnyElement = match self.tab {
-            Tab::General => self.general(&theme, cx).into_any_element(),
-            Tab::Rules => self.rules(&theme, cx).into_any_element(),
-            Tab::Battery => self.battery(&theme, cx).into_any_element(),
-            Tab::History => self.history(&theme, cx).into_any_element(),
+            Tab::General => self.general(cx).into_any_element(),
+            Tab::Rules => self.rules(cx).into_any_element(),
+            Tab::Battery => self.battery(cx).into_any_element(),
+            Tab::History => self.history(cx).into_any_element(),
         };
-        window_root(&theme)
-            .bg(theme.background)
+        window_root(cx)
+            .bg(cx.theme().background)
             .track_focus(&self.focus)
             .on_action(close_window)
             .flex()
             .flex_col()
-            .child(self.tabs(&theme, cx))
+            .child(self.tabs(cx))
             .child(
                 div()
                     // Each page has its own scroll position.

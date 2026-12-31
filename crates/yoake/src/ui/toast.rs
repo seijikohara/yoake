@@ -12,7 +12,8 @@ use yoake_macos::NativeWindow;
 
 use crate::{
     awake::{Awake, SLEEP_DELAY},
-    ui::components::{Button, floating},
+    theme::BODY,
+    ui::components::button,
     windows,
 };
 
@@ -195,10 +196,14 @@ impl Toast {
 
 impl Render for Toast {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let stay_awake = Button::new("cancel-sleep", "Stay awake").on_click(|_, window, cx| {
-            Awake::shared(cx).update(cx, Awake::cancel_sleep);
-            window.remove_window();
-        });
+        let stay_awake =
+            button("cancel-sleep", "Stay awake")
+                .outline()
+                .on_click(|_, window, cx| {
+                    Awake::shared(cx).update(cx, Awake::cancel_sleep);
+                    window.remove_window();
+                });
+        let theme = cx.theme();
         div()
             .id("toast")
             .role(gpui_kit::Role::Status)
@@ -213,14 +218,22 @@ impl Render for Toast {
                 cx.defer(dismiss_sleep_countdown);
             })
             .child(
-                floating(cx.theme())
+                // The library shows its notifications only inside a window. A message
+                // of Yoake appears while no window is open.
+                div()
+                    .bg(theme.popover)
+                    .border_1()
+                    .border_color(theme.border)
+                    .rounded(theme.radius)
+                    .shadow_lg()
+                    .text_color(theme.popover_foreground)
                     .flex()
                     .items_center()
                     .gap_3()
                     .max_w(SIZE.width - px(32.))
                     .px_4()
                     .py_2()
-                    .text_size(px(13.))
+                    .text_size(BODY)
                     .child(
                         div()
                             .min_w_0()
