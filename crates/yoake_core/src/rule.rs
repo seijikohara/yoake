@@ -194,7 +194,7 @@ impl Condition {
             Self::Schedule(schedule) => schedule.contains(&observation.now),
             Self::Busy { percent } => observation
                 .load
-                .is_some_and(|load| load * 100. >= f32::from(*percent)),
+                .is_some_and(|load| load.processors * 100. >= f32::from(*percent)),
         }
     }
 
@@ -217,7 +217,7 @@ mod tests {
     use jiff::{SignedDuration, civil::DateTime, tz::TimeZone};
 
     use super::*;
-    use crate::{Power, Process, ProcessId};
+    use crate::{Load, Power, Process, ProcessId};
 
     const MONDAY: u8 = 0;
     const FRIDAY: u8 = 4;
@@ -350,12 +350,16 @@ mod tests {
 
     #[test]
     fn the_load_includes_the_limit() {
+        let load = |processors| Load {
+            processors,
+            ..Load::default()
+        };
         let mut observation = observation();
         let busy = Condition::Busy { percent: 50 };
         assert!(!busy.is_met(&observation));
-        observation.load = Some(0.49);
+        observation.load = Some(load(0.49));
         assert!(!busy.is_met(&observation));
-        observation.load = Some(0.5);
+        observation.load = Some(load(0.5));
         assert!(busy.is_met(&observation));
     }
 

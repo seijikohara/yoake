@@ -5,8 +5,8 @@ use std::{any::Any, cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 use gpui::{App, AppContext as _, Entity};
 use jiff::{SignedDuration, Timestamp, ToSpan as _, ZonedDateTime, civil::date, tz::TimeZone};
 use yoake_core::{
-    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Power, PowerSource, Process,
-    ProcessId, Record, Rule, RunningApp, Schedule, Screen, Until,
+    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Load, Power, PowerSource,
+    Process, ProcessId, Record, Rule, RunningApp, Schedule, Screen, Until,
 };
 use yoake_macos::{AppIcon, Error, SleepTimers};
 
@@ -25,7 +25,7 @@ pub struct MacState {
     pub processes: Vec<Process>,
     pub apps: Vec<RunningApp>,
     pub external_displays: usize,
-    pub load: Option<f32>,
+    pub load: Option<Load>,
     pub assertions: Vec<Assertion>,
     /// The requests of the app that macOS currently follows.
     pub requests: Vec<Screen>,
@@ -94,7 +94,7 @@ impl System for FakeMac {
         self.0.borrow().external_displays
     }
 
-    fn load(&mut self) -> Option<f32> {
+    fn load(&mut self) -> Option<Load> {
         self.0.borrow().load
     }
 
@@ -154,7 +154,11 @@ impl FakeMac {
             processes: processes(),
             apps: apps(),
             external_displays: 1,
-            load: Some(0.4),
+            load: Some(Load {
+                processors: 0.4,
+                cores: 4.,
+                ..Load::default()
+            }),
             assertions: assertions(),
             requests: Vec::new(),
             reasons: Vec::new(),

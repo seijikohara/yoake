@@ -6,8 +6,8 @@ use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Afterwards, App, BatteryGuard, Condition, Objection, Power, Process, Rule, RunningApp, Screen,
-    Session, Until,
+    Afterwards, App, BatteryGuard, Condition, Load, Objection, Power, Process, Rule, RunningApp,
+    Screen, Session, Until,
 };
 
 /// The state of the Mac at one point in time.
@@ -26,9 +26,8 @@ pub struct Observation {
     pub apps: Vec<RunningApp>,
     /// The number of external displays.
     pub external_displays: usize,
-    /// The load of all processors since the last observation with a load, from 0
-    /// to 1.
-    pub load: Option<f32>,
+    /// The load since the last observation with a load.
+    pub load: Option<Load>,
 }
 
 impl Observation {
@@ -66,9 +65,6 @@ pub struct Keeper {
     quiet_times_of_rules: HashMap<u32, QuietTime>,
 }
 
-/// The load below which the Mac has little work, from 0 to 1. One busy core
-/// reaches this value on a Mac with up to ten cores.
-const QUIET_LOAD: f32 = 0.1;
 /// The time with a low load after which [`Condition::Busy`] becomes false. Most
 /// work has short pauses, for example while it waits for the disk.
 const BUSY_PAUSE: SignedDuration = SignedDuration::from_secs(60);
@@ -324,7 +320,7 @@ impl Keeper {
             self.quiet_time.observe(now, None, now);
             return None;
         };
-        let is_quiet = observation.load.map(|load| load < QUIET_LOAD);
+        let is_quiet = observation.load.map(|load| load.is_quiet());
         self.quiet_time.observe(now, is_quiet, session.started_at);
         let is_complete = match &session.until {
             Until::Stopped => false,
@@ -440,6 +436,15 @@ mod tests {
         observation: Observation,
     }
 
+    /// Returns the load of a Mac with ten cores.
+    fn load(processors: f32) -> Load {
+        Load {
+            processors,
+            cores: processors * 10.,
+            ..Load::default()
+        }
+    }
+
     impl Mac {
         fn new(rules: Vec<Rule>) -> Self {
             let now = date(2026, 1, 5).at(12, 0, 0, 0);
@@ -502,9 +507,9 @@ mod tests {
 
         /// Observes the Mac every 5 seconds with the same load. Returns the
         /// seconds until the first event.
-        fn seconds_to_end(&mut self, load: f32, limit: i64) -> Option<i64> {
+        fn seconds_to_end(&mut self, processors: f32, limit: i64) -> Option<i64> {
             const INTERVAL: i64 = 5;
-            self.observation.load = Some(load);
+            self.observation.load = Some(load(processors));
             (1..=limit / INTERVAL)
                 .find(|_| !self.after(INTERVAL).is_empty())
                 .map(|count| count * INTERVAL)
@@ -699,8 +704,22 @@ mod tests {
         mac.observe();
         mac.start(Until::Quiet { minutes: 2 });
         assert_eq!(mac.seconds_to_end(0.05, 115), None);
-        assert_eq!(mac.seconds_to_end(QUIET_LOAD, 5), None);
+        assert_eq!(mac.seconds_to_end(0.1, 5), None);
         assert_eq!(mac.seconds_to_end(0.05, 200), Some(120));
+    }
+
+    #[test]
+    fn a_download_continues_a_quiet_session() {
+        let mut mac = Mac::new(Vec::new());
+        mac.observe();
+        mac.start(Until::Quiet { minutes: 2 });
+        assert_eq!(mac.seconds_to_end(0., 115), None);
+        mac.observation.load = Some(Load {
+            network: 1e6,
+            ..Load::default()
+        });
+        assert_eq!(mac.after(5), []);
+        assert_eq!(mac.seconds_to_end(0., 200), Some(120));
     }
 
     #[test]
@@ -786,12 +805,12 @@ mod tests {
     #[test]
     fn an_unknown_load_changes_nothing() {
         let mut mac = Mac::new(vec![rule(Condition::Busy { percent: 50 })]);
-        mac.observation.load = Some(0.5);
+        mac.observation.load = Some(load(0.5));
         assert_eq!(mac.observe(), [Event::RuleStarted(RULE)]);
         mac.observation.load = None;
         assert_eq!(mac.after(5), []);
         assert_eq!(mac.demand(), Some(Screen::StaysOn));
-        mac.observation.load = Some(0.49);
+        mac.observation.load = Some(load(0.49));
         assert_eq!(mac.after(55), []);
         mac.observation.load = None;
         assert_eq!(
@@ -799,7 +818,7 @@ mod tests {
             [],
             "the time with a low load is not complete"
         );
-        mac.observation.load = Some(0.49);
+        mac.observation.load = Some(load(0.49));
         assert_eq!(mac.after(5), [Event::RuleEnded(RULE)]);
 
         mac.start(Until::Quiet { minutes: 1 });
@@ -817,7 +836,7 @@ mod tests {
             None,
             "the rule is not active"
         );
-        mac.observation.load = Some(0.5);
+        mac.observation.load = Some(load(0.5));
         assert_eq!(mac.after(5), [Event::RuleStarted(RULE)]);
         assert_eq!(mac.seconds_to_end(0.49, 55), None);
         assert_eq!(mac.demand(), Some(Screen::StaysOn));
@@ -829,14 +848,14 @@ mod tests {
     #[test]
     fn a_short_pause_does_not_start_a_stopped_rule_again() {
         let mut mac = Mac::new(vec![rule(Condition::Busy { percent: 50 })]);
-        mac.observation.load = Some(0.5);
+        mac.observation.load = Some(load(0.5));
         mac.observe();
         mac.stop();
         assert_eq!(mac.seconds_to_end(0., 55), None);
         assert_eq!(mac.seconds_to_end(0.5, 5), None);
         assert_eq!(mac.demand(), None);
         assert_eq!(mac.seconds_to_end(0., 60), None);
-        mac.observation.load = Some(0.5);
+        mac.observation.load = Some(load(0.5));
         assert_eq!(mac.after(5), [Event::RuleStarted(RULE)]);
     }
 
@@ -846,7 +865,7 @@ mod tests {
         mac.observe();
         let started_at = mac.now();
         mac.start(Until::Quiet { minutes: 1 });
-        mac.observation.load = Some(0.);
+        mac.observation.load = Some(load(0.));
         mac.change_clock(SignedDuration::from_hours(-1));
         assert_eq!(mac.observe(), []);
         assert_eq!(mac.seconds_to_end(0., 55), None);

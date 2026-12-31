@@ -23,7 +23,7 @@ Yoake is a menu bar app that controls the sleep of Macs with Apple silicon.
 It is a native app, written in Rust. [GPUI](https://gpui.rs) draws the windows on the GPU.
 
 - **An explanation for a Mac that stays awake:** Yoake lists the other programs that keep your Mac awake now. It gives the reason in plain words, such as "Time Machine makes a backup".
-- **Sessions that end with the work:** The Mac stays awake until a command in a terminal ends, an app quits, or the processors have little work.
+- **Sessions that end with the work:** The Mac stays awake until a command in a terminal ends, an app quits, or the Mac has little work.
 - **Sessions that end at a time:** Select a length from 15 minutes to 5 hours, a time of the day, or no end.
 - **Sleep after the work:** Yoake can let the Mac sleep when the session ends. A message gives you 15 seconds to cancel the sleep.
 - **Rules:** The Mac stays awake automatically while a condition is true. A condition can be an app, a command, a schedule, an external display, a power adapter, or busy processors.
@@ -147,7 +147,7 @@ Without a session and without rules, a closed panel needs no timer. Yoake then w
 - **Commands with `sudo`:** The panel shows only the name of the program, because macOS hides the arguments. A shell, `ssh`, or a script that a shell runs is not in the list with `sudo`, because Yoake cannot recognize its end.
 - **Names of commands:** A Java program appears as `java` if its name has more than 24 characters, looks like a password, or comes from an argument file.
 - **Secrets in commands:** Yoake shows the first words of a command and leaves out options and probable passwords. It cannot recognize a short secret that you pass as a normal argument. The history and the command `pmset -g assertions` then also show the secret.
-- **Little work:** Yoake measures only the processors. A download or a copy can continue while they have little work. On a Mac with more than ten cores, one busy core also counts as little work.
+- **Little work:** Yoake measures the processors, the network, and the disks, but not the graphics processor. A download below 100 kB/s or a copy below 2 MB/s counts as little work.
 - **Delay of a rule:** Yoake looks for commands every 10 seconds, so a rule can miss a short command. A rule for busy processors ends 60 to 70 seconds after the work.
 - **Apps:** The lists contain only apps with an icon in the Dock.
 - **Other programs:** Yoake derives the reasons from the names of the programs and their requests. It cannot end these requests.

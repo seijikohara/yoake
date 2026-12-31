@@ -99,7 +99,7 @@ If you start another session, it replaces the first one.
 | At a time of the day | Next to **Until**, set the time with **−** and **+**, and click **Start** |
 | When a command ends | Below **Until this ends**, click the command |
 | When an app quits | Below **Until this ends**, click **An app quits**, and click the app |
-| When the processors have little work | Below **Until this ends**, click **This Mac has little work** |
+| When the Mac has little work | Below **Until this ends**, click **This Mac has little work** |
 
 A click on **−** or **+** changes the time by 15 minutes. With <kbd>⇧</kbd>, it changes the time by one hour.
 A time that has passed today belongs to the next day.
@@ -142,9 +142,16 @@ Yoake checks every 3 seconds whether the command still runs.
 The list of apps contains the running apps with an icon in the Dock.
 The session continues if the app hides its icon later, until the app quits.
 
-**This Mac has little work** ends the session after the load of all processors was below 10% for 10 minutes.
-A higher load or a sleep of the Mac starts the 10 minutes again.
-Yoake does not measure downloads, copies, or the work of the graphics processor.
+**This Mac has little work** ends the session after 10 minutes in which all these values stay below their limits:
+
+| Value | Limit | Reason for the limit |
+| --- | --- | --- |
+| Busy processor cores | 0.8 cores, as the sum of all cores | A program with one busy thread uses one core |
+| Network traffic | 100 kB/s in the busiest interface | A download with 1 Mbit/s needs 125 kB/s |
+| Disk traffic | 2 MB/s on the busiest disk | A copy to a slow memory stick needs more |
+
+A higher value or a sleep of the Mac starts the 10 minutes again.
+Yoake does not count the traffic between programs on the same Mac, and it does not measure the graphics processor.
 
 ### Change or stop the session
 
@@ -334,7 +341,7 @@ open -g "yoake://start?for=90m"
 | `yoake://start?until=23:30` | Starts a session until a clock shows this time. The clock has 24 hours. |
 | `yoake://start?pid=4242` | Starts a session until the process with this number ends |
 | `yoake://start?app=com.apple.dt.Xcode` | Starts a session until the app with this bundle identifier quits |
-| `yoake://start?quiet=10m` | Starts a session until the processors had little work for this time, in whole minutes |
+| `yoake://start?quiet=10m` | Starts a session until the Mac had [little work](#wait-for-an-app-or-for-little-work) for this time, in whole minutes |
 | `yoake://stop` | Stops the session and the active rules |
 
 An address has at most one end. You can add these options to a start:
@@ -359,7 +366,7 @@ open -g "yoake://start?pid=$$&then=sleep"
 | The displays turn off during a session | Turn on **Keep the displays on** in the panel. A rule has its own switch. |
 | The Mac does not sleep after a session | Another program keeps it awake. [Read the list](#find-out-what-keeps-the-mac-awake) in the panel. |
 | A command is not in the panel | The command runs outside a terminal, or it is one of the [programs without a line](#wait-for-a-command). Select **This Mac has little work** instead. |
-| **This Mac has little work** ends the session too early | The work needs less than 10% of all processors. Select the command, the app, or a time instead. |
+| **This Mac has little work** ends the session too early | The work stays below all [limits](#wait-for-an-app-or-for-little-work). Select the command, the app, or a time instead. |
 | A rule does not work | Open the panel. If it shows **Rules wait**, a [limit of the battery](#protect-the-battery) applies. If it shows **This Mac can still sleep**, click **Try again**. Otherwise, compare the name of the command, and make sure that you did not stop the rule. |
 | The icon is not in the menu bar | The menu bar has too little space. Close another app, or open Yoake again to see the panel or the settings. |
 

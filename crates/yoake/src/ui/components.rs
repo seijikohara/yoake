@@ -31,6 +31,9 @@ pub const CONTROL_HEIGHT: Pixels = px(26.);
 pub const TEXT_SIZE: Pixels = px(12.5);
 /// The size of explanations.
 pub const NOTE_SIZE: Pixels = px(11.5);
+/// The largest width of a tooltip. A longer text has several lines, because the
+/// panel does not show anything outside its window.
+const TOOLTIP_WIDTH: Pixels = px(260.);
 /// The height of a line in a list.
 pub const ROW_HEIGHT: Pixels = px(32.);
 
@@ -476,6 +479,7 @@ impl Render for Tooltip {
         floating(cx.theme())
             .px_2()
             .py_1()
+            .max_w(TOOLTIP_WIDTH)
             .text_size(NOTE_SIZE)
             .child(self.0.clone())
     }

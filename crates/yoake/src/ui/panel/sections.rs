@@ -5,7 +5,7 @@ use gpui::{
     prelude::*, px,
 };
 use jiff::{Timestamp, ToSpan as _, civil::Time};
-use yoake_core::{Afterwards, AssertionKind, Explanation, Process, Screen, Until, duration};
+use yoake_core::{Afterwards, AssertionKind, Explanation, Load, Process, Screen, Until, duration};
 
 use super::Panel;
 use crate::{
@@ -146,7 +146,8 @@ impl Panel {
             ));
         let quiet_row = work_row("This Mac has little work", is_quiet, Icon::Gauge, theme)
             .tooltip(tooltip(format!(
-                "The processors have little to do for {QUIET_MINUTES} min"
+                "For {QUIET_MINUTES} min: {}",
+                Load::quiet_limits()
             )))
             .on_click(self.start(quiet, is_quiet))
             .child(note(format!("for {QUIET_MINUTES} min"), theme));

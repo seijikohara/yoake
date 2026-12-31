@@ -68,7 +68,7 @@ pub enum Until {
     },
     /// An app quits.
     AppQuits(App),
-    /// The processors have had little work for some minutes.
+    /// The Mac has had little work for some minutes.
     Quiet {
         /// The number of minutes.
         minutes: u32,

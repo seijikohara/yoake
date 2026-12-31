@@ -17,6 +17,7 @@ mod properties;
 mod sleep;
 mod status_item;
 mod system;
+mod traffic;
 mod window;
 
 pub use apps::{AppIcon, app_icon, follow_apps, installed_app_icon, running_apps};
