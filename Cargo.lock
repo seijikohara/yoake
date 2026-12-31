@@ -8853,7 +8853,6 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
- "unicode-segmentation",
  "yoake_core",
  "yoake_macos",
 ]

@@ -3,9 +3,10 @@
 use std::rc::Rc;
 
 use gpui_kit::{
-    App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render, Size,
-    TestAppContext, VisualTestContext,
+    Action, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render,
+    Size, TestAppContext, VisualTestContext,
     base::Root,
+    component::input,
     px, size,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
@@ -26,7 +27,6 @@ use crate::{
     ui::{
         panel::{self, Panel},
         preferences::{self, LOGIN_ITEM_NAME, Preferences, Tab},
-        text_input,
         toast::{self, Toast},
     },
     windows,
@@ -41,7 +41,6 @@ fn init(settings: Settings, cx: &mut App) -> (FakeMac, Entity<Awake>) {
     theme::init(cx);
     cx.set_global(settings);
     actions::init(cx);
-    text_input::init(cx);
     let mac = FakeMac::new();
     let awake = mac.awake(cx);
     (mac, awake)
@@ -669,6 +668,31 @@ fn an_edited_rule_keeps_its_identity(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_edit_menu_changes_the_name_of_the_command(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
+    click("Add rule", cx);
+    click("A command runs", cx);
+    cx.simulate_input("make");
+    let mut choose = |action: Box<dyn Action>| {
+        cx.update(|window, cx| window.dispatch_action(action, cx));
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            let field = window.find_by_label("Name of the command");
+            field.value().unwrap_or_default().to_owned()
+        })
+    };
+    assert_eq!(choose(Box::new(input::SelectAll)), "make");
+    assert_eq!(choose(Box::new(input::Cut)), "");
+    assert_eq!(choose(Box::new(input::Undo)), "make");
+    assert_eq!(choose(Box::new(input::Redo)), "");
+    assert_eq!(choose(Box::new(input::Paste)), "make");
+    choose(Box::new(input::SelectAll));
+    choose(Box::new(input::Copy));
+    choose(Box::new(input::Paste));
+    assert_eq!(choose(Box::new(input::Paste)), "makemake");
 }
 
 #[gpui_kit::test]

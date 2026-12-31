@@ -55,7 +55,6 @@ pub fn run() {
         theme::init(cx);
         cx.set_global(Settings::load());
         actions::init(cx);
-        ui::text_input::init(cx);
         cx.on_action(|_: &ShowSettings, cx| preferences::show(cx));
         windows::follow_open_windows(cx);
         let history = settings::load_history();

@@ -1,9 +1,12 @@
 //! The list of the rules and the editor of one rule.
 
 use gpui_kit::{
-    App, Context, Div, Entity, Focusable as _, Role, SharedString, Stateful, Subscription, Toggled,
-    Window,
-    component::{ActiveTheme as _, Disableable as _, Icon, button::ButtonVariants as _},
+    App, Context, Div, Entity, Role, SharedString, Stateful, Subscription, Toggled, Window,
+    component::{
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+        button::ButtonVariants as _,
+        input::{Input, InputEvent, InputState},
+    },
     div,
     prelude::*,
     px,
@@ -16,13 +19,10 @@ use crate::{
     assets::IconName,
     settings::{Settings, change},
     system::IconSource,
-    ui::{
-        components::{
-            CONTROL_HEIGHT, ROW_HEIGHT, app_icon, button, control, group_apps, icon, icon_button,
-            note, radio_group, row, row_text, section_title, surface, switch, switch_control,
-            time_stepper, track,
-        },
-        text_input::{TextChanged, TextInput},
+    ui::components::{
+        CONTROL_HEIGHT, ROW_HEIGHT, app_icon, button, control, group_apps, icon, icon_button, note,
+        radio_group, row, row_text, section_title, surface, switch, switch_control, time_stepper,
+        track,
     },
 };
 
@@ -94,18 +94,22 @@ pub(super) struct Draft {
     id: Option<u32>,
     kind: Kind,
     app: Option<yoake_core::App>,
-    command: Entity<TextInput>,
+    command: Entity<InputState>,
     schedule: Schedule,
     load: u8,
     screen: Screen,
-    _changes: Subscription,
+    _command_events: Subscription,
 }
 
 impl Draft {
     /// Creates a draft with the values of a rule, or with the default values.
     fn new(rule: Option<&Rule>, window: &mut Window, cx: &mut Context<Preferences>) -> Self {
-        let command = cx.new(|cx| TextInput::new("Name of the command", "For example ffmpeg", cx));
-        let changes = cx.subscribe(&command, |_, _, _: &TextChanged, cx| cx.notify());
+        let command = cx.new(|cx| InputState::new(window, cx).placeholder("For example ffmpeg"));
+        let events = cx.subscribe(&command, |this, _, event, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => this.save_draft(cx),
+            _ => {}
+        });
         let mut draft = Self {
             id: rule.map(|rule| rule.id),
             kind: rule.map_or(Kind::App, |rule| Kind::of(&rule.condition)),
@@ -118,13 +122,13 @@ impl Draft {
             },
             load: DEFAULT_LOAD,
             screen: rule.map_or_else(Screen::default, |rule| rule.screen),
-            _changes: changes,
+            _command_events: events,
         };
         match rule.map(|rule| &rule.condition) {
             Some(Condition::AppRuns(app)) => draft.app = Some(app.clone()),
             Some(Condition::CommandRuns(name)) => draft
                 .command
-                .update(cx, |input, cx| input.set_text(name, window, cx)),
+                .update(cx, |input, cx| input.set_value(name.clone(), window, cx)),
             Some(Condition::Schedule(schedule)) => draft.schedule = *schedule,
             Some(Condition::Busy { percent }) => draft.load = *percent,
             Some(Condition::ExternalDisplay | Condition::PowerAdapter) | None => {}
@@ -140,7 +144,7 @@ impl Draft {
                 .clone()
                 .map(Condition::AppRuns)
                 .ok_or("Select an app"),
-            Kind::Command => match self.command.read(cx).text().trim() {
+            Kind::Command => match self.command.read(cx).value().trim() {
                 "" => Err("Enter the name of a command"),
                 name => Ok(Condition::CommandRuns(name.to_owned())),
             },
@@ -347,7 +351,9 @@ impl Preferences {
         };
         draft.kind = kind;
         if kind == Kind::Command {
-            draft.command.focus_handle(cx).focus(window, cx);
+            draft
+                .command
+                .update(cx, |input, cx| input.focus(window, cx));
         }
         cx.notify();
     }
@@ -404,7 +410,12 @@ impl Preferences {
         });
         let details = match draft.kind {
             Kind::App => Some(self.app_details(draft, cx).into_any_element()),
-            Kind::Command => Some(draft.command.clone().into_any_element()),
+            Kind::Command => Some(
+                Input::new(&draft.command)
+                    .small()
+                    .aria_label("Name of the command")
+                    .into_any_element(),
+            ),
             Kind::Schedule => Some(Self::schedule_details(draft, cx).into_any_element()),
             Kind::Busy => Some(Self::load_details(draft, cx).into_any_element()),
             Kind::ExternalDisplay | Kind::PowerAdapter => None,
@@ -426,22 +437,11 @@ impl Preferences {
             Some(_) => ("Edit rule", "Save"),
             None => ("New rule", "Save rule"),
         };
-        let command = draft.command.focus_handle(cx);
         div()
             .flex()
             .flex_col()
             .gap_3()
             .p_3()
-            .on_key_down(
-                cx.listener(move |this, event: &gpui_kit::KeyDownEvent, window, cx| {
-                    // Return on a button clicks the button.
-                    if event.keystroke.key == "enter" && command.is_focused(window) {
-                        // The field would add a line break to the name.
-                        cx.stop_propagation();
-                        this.save_draft(cx);
-                    }
-                }),
-            )
             .child(section_title(title))
             .child(
                 div()

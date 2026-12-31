@@ -1,8 +1,8 @@
 //! Commands, key bindings, and menus.
 
-use gpui_kit::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
-
-use crate::ui::text_input::{Copy, Cut, Paste, SelectAll};
+use gpui_kit::{
+    App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions, component::input,
+};
 
 /// The key context of every window.
 pub const WINDOW_CONTEXT: &str = "Yoake";
@@ -80,10 +80,13 @@ fn menus() -> Vec<Menu> {
         menu(
             "Edit",
             vec![
-                MenuItem::os_action("Cut", Cut, OsAction::Cut),
-                MenuItem::os_action("Copy", Copy, OsAction::Copy),
-                MenuItem::os_action("Paste", Paste, OsAction::Paste),
-                MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+                MenuItem::os_action("Undo", input::Undo, OsAction::Undo),
+                MenuItem::os_action("Redo", input::Redo, OsAction::Redo),
+                MenuItem::separator(),
+                MenuItem::os_action("Cut", input::Cut, OsAction::Cut),
+                MenuItem::os_action("Copy", input::Copy, OsAction::Copy),
+                MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
+                MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
             ],
         ),
         menu(

@@ -33,7 +33,6 @@ use yoake::{
     ui::{
         panel::{self, Panel},
         preferences::{self, Preferences, Tab},
-        text_input,
         toast::{self, Toast},
     },
 };
@@ -392,7 +391,6 @@ fn render<V: Render + 'static>(
         cx.set_global(scene.settings.clone());
         cx.set_reduce_motion(true);
         actions::init(cx);
-        text_input::init(cx);
         let awake = mac.awake_after(scene.last_run.clone(), cx);
         awake.update(cx, |awake, cx| (scene.act)(awake, &mac, cx));
     });
