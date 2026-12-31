@@ -183,6 +183,7 @@ The session keeps its original end and both switches. The panel shows the line o
 - The time at which the session ends is in the future.
 - The command or the app that the session waits for still runs.
 
+If macOS sets the clock back after the end of Yoake, the end of a session with a length moves too. The session therefore does not become longer.
 The line disappears when you start another session or quit Yoake again.
 
 ### Let the Mac sleep after the work

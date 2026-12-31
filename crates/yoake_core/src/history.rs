@@ -56,6 +56,18 @@ impl Entry {
             Self::Rule(record) => record.reason,
         }
     }
+
+    /// Returns whether both entries describe the same session or the same active time
+    /// of a rule. The end and its reason can be different. Two rules can become active
+    /// at the same time, so the condition is also necessary.
+    pub fn is_same_period(&self, other: &Self) -> bool {
+        let is_same_kind = match (self, other) {
+            (Self::Session(_), Self::Session(_)) => true,
+            (Self::Rule(one), Self::Rule(other)) => one.condition == other.condition,
+            _ => false,
+        };
+        is_same_kind && self.started_at() == other.started_at()
+    }
 }
 
 /// The session and the rules that keep the Mac awake at one point in time.
@@ -102,12 +114,14 @@ impl Unfinished {
     }
 }
 
-/// Returns the time after `start` in which at least one period applied. The time
-/// of two periods at once counts only once.
-pub fn time_awake(entries: &[Entry], start: Timestamp) -> SignedDuration {
+/// Returns the time from `start` to `end` in which at least one period applied. The
+/// time of two periods at once counts only once.
+///
+/// A period can end after the current time if the clock was wrong.
+pub fn time_awake(entries: &[Entry], start: Timestamp, end: Timestamp) -> SignedDuration {
     let mut periods: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.started_at(), entry.ended_at()))
+        .map(|entry| (entry.started_at(), entry.ended_at().min(end)))
         .collect();
     periods.sort();
     let mut counted_until = start;
@@ -139,8 +153,8 @@ mod tests {
     }
 
     fn hours(entries: &[Entry], start: i64) -> i64 {
-        let start = Timestamp::UNIX_EPOCH + SignedDuration::from_hours(start);
-        time_awake(entries, start).as_hours()
+        let at = |hour| Timestamp::UNIX_EPOCH + SignedDuration::from_hours(hour);
+        time_awake(entries, at(start), at(40)).as_hours()
     }
 
     #[test]
@@ -188,5 +202,27 @@ mod tests {
         assert_eq!(hours(&entries, 21), 1);
         assert_eq!(hours(&entries, 30), 0);
         assert_eq!(hours(&[rule(1, 2), rule(2, 3)], 0), 2);
+    }
+
+    #[test]
+    fn the_total_ends_at_the_current_time() {
+        // The clock showed a time one year later, and macOS corrected it.
+        assert_eq!(hours(&[rule(30, 8_760)], 0), 10);
+        assert_eq!(hours(&[rule(8_700, 8_760)], 0), 0);
+    }
+
+    #[test]
+    fn an_entry_has_a_kind_and_a_start() {
+        let entry = rule(1, 2);
+        assert!(entry.is_same_period(&rule(1, 5)));
+        assert!(!entry.is_same_period(&rule(2, 5)));
+        let Entry::Rule(record) = &entry else {
+            unreachable!("the entry is a rule");
+        };
+        let other_rule = Entry::Rule(RuleRecord {
+            condition: Condition::ExternalDisplay,
+            ..record.clone()
+        });
+        assert!(!entry.is_same_period(&other_rule));
     }
 }

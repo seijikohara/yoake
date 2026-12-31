@@ -87,8 +87,9 @@ pub struct Awake {
     history: Vec<Entry>,
     /// The saved work of the app.
     unfinished: Option<Unfinished>,
-    /// The session that ended with the last run of the app. The user can continue it.
-    interrupted: Option<Session>,
+    /// The session that ended with the last run of the app, and the last time of that
+    /// run. The user can continue the session.
+    interrupted: Option<(Session, Timestamp)>,
     is_panel_open: bool,
     /// The reason why macOS does not follow the current demand. An earlier request
     /// can still keep the Mac awake.
@@ -133,8 +134,12 @@ impl Awake {
             sleep: None,
         };
         if let Some(last_run) = &this.unfinished {
-            this.interrupted.clone_from(&last_run.session);
-            let entries = last_run.entries();
+            let session = last_run.session.clone();
+            this.interrupted = session.map(|session| (session, last_run.seen_at));
+            // The last run can end between the save of the history and the removal of
+            // its unfinished work.
+            let mut entries = last_run.entries();
+            entries.retain(|entry| !this.history.iter().any(|saved| saved.is_same_period(entry)));
             this.remember(entries);
         }
         cx.on_app_quit(|this, _| {
@@ -247,8 +252,8 @@ impl Awake {
     }
 
     /// Returns the session of the last run that the user can continue.
-    pub const fn interrupted(&self) -> Option<&Session> {
-        self.interrupted.as_ref()
+    pub fn interrupted(&self) -> Option<&Session> {
+        self.interrupted.as_ref().map(|(session, _)| session)
     }
 
     /// Returns when macOS lets the Mac sleep. The value is current only while
@@ -319,7 +324,8 @@ impl Awake {
 
     /// Continues the session of the last run until its original end.
     pub fn continue_session(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.interrupted.take() else {
+        self.limit_interrupted();
+        let Some((session, _)) = self.interrupted.take() else {
             return;
         };
         let length = match session.until {
@@ -335,6 +341,20 @@ impl Awake {
             ..
         } = session;
         self.start_with(until, length, screen, afterwards, cx);
+    }
+
+    /// Moves the end of the interrupted session if the clock went back since the last
+    /// run. A session with a length must not become longer.
+    fn limit_interrupted(&mut self) {
+        let now = self.system.now().timestamp();
+        if let Some((session, seen_at)) = &mut self.interrupted
+            && session.deadline.is_some()
+            && let Until::Time(end) = &mut session.until
+            && now < *seen_at
+        {
+            *end -= seen_at.duration_since(now);
+            *seen_at = now;
+        }
     }
 
     /// Starts a session. `length` is `None` if the user did not select a length.
@@ -520,8 +540,9 @@ impl Awake {
         }
         let ended_rules = self.keeper.take_ended_rules();
         self.remember(ended_rules.into_iter().map(Entry::Rule));
+        self.limit_interrupted();
         self.interrupted
-            .take_if(|session| !self.last.can_reach(&session.until));
+            .take_if(|(session, _)| !self.last.can_reach(&session.until));
         self.save_unfinished(false);
         self.apply(cx);
         if self.is_panel_open {
@@ -577,8 +598,7 @@ impl Awake {
         let unfinished = self.keeper.unfinished(now);
         let is_saved = match (&self.unfinished, &unfinished) {
             (Some(saved), Some(current)) => {
-                let age = now.duration_since(saved.seen_at).unsigned_abs();
-                let is_old = age + SAVE_TOLERANCE >= SAVE_INTERVAL;
+                let is_old = time_to_save(saved, now) <= SAVE_TOLERANCE;
                 saved.has_same_work(current) && !is_old && !is_last
             }
             (saved, current) => saved.is_none() && current.is_none(),
@@ -641,7 +661,11 @@ impl Awake {
         let rules = &cx.global::<Settings>().rules;
         let wait = next_observation(self.state(), rules, &self.last, self.is_panel_open);
         let retry = self.rejection.is_some().then_some(RETRY_INTERVAL);
-        let save = self.unfinished.is_some().then_some(SAVE_INTERVAL);
+        let now = self.system.now().timestamp();
+        let save = self
+            .unfinished
+            .as_ref()
+            .map(|saved| time_to_save(saved, now));
         let wait = wait.into_iter().chain(retry).chain(save).min();
         self.timer = wait.map(|wait| {
             cx.spawn(async move |this, cx| {
@@ -650,6 +674,13 @@ impl Awake {
             })
         });
     }
+}
+
+/// Returns the time until the app saves the unfinished work again.
+fn time_to_save(saved: &Unfinished, now: Timestamp) -> Duration {
+    // The clock can show an earlier time after a correction.
+    let age = now.duration_since(saved.seen_at).unsigned_abs();
+    SAVE_INTERVAL.saturating_sub(age)
 }
 
 /// Describes the end of a session, such as "Until cargo build ends".
@@ -1511,22 +1542,83 @@ mod tests {
         assert_eq!(sessions, 0);
     }
 
+    /// Returns the time of the saved work.
+    fn seen_at(awake: &Entity<Awake>, cx: &TestAppContext) -> Option<Timestamp> {
+        awake.read_with(cx, |awake, _| {
+            let unfinished = awake.unfinished.as_ref();
+            unfinished.map(|unfinished| unfinished.seen_at)
+        })
+    }
+
     #[gpui::test]
     fn the_app_saves_the_time_when_it_quits(cx: &mut TestAppContext) {
         let (mac, awake) = open(Settings::default(), cx);
-        let seen_at = |cx: &TestAppContext| {
-            awake.read_with(cx, |awake, _| {
-                awake
-                    .unfinished
-                    .as_ref()
-                    .map(|unfinished| unfinished.seen_at)
-            })
-        };
-        assert_eq!(seen_at(cx), None);
+        assert_eq!(seen_at(&awake, cx), None);
         awake.update(cx, |awake, cx| awake.start_for(None, cx));
-        assert_eq!(seen_at(cx), Some(mac.now().timestamp()));
+        assert_eq!(seen_at(&awake, cx), Some(mac.now().timestamp()));
         mac.advance(SignedDuration::from_mins(3));
         cx.update(|cx| cx.shutdown());
-        assert_eq!(seen_at(cx), Some(mac.now().timestamp()));
+        assert_eq!(seen_at(&awake, cx), Some(mac.now().timestamp()));
+    }
+
+    #[gpui::test]
+    fn a_change_of_the_mac_does_not_delay_the_next_save(cx: &mut TestAppContext) {
+        let (mac, awake) = open(Settings::default(), cx);
+        awake.update(cx, |awake, cx| awake.start_for(None, cx));
+        let started_at = seen_at(&awake, cx);
+        mac.advance(SignedDuration::from_mins(4));
+        cx.executor().advance_clock(4 * MINUTE);
+        mac.report_change();
+        cx.run_until_parked();
+        assert_eq!(seen_at(&awake, cx), started_at);
+        mac.advance(SignedDuration::from_mins(1));
+        cx.executor().advance_clock(MINUTE);
+        cx.run_until_parked();
+        assert_eq!(seen_at(&awake, cx), Some(mac.now().timestamp()));
+    }
+
+    #[gpui::test]
+    fn a_continued_session_does_not_become_longer(cx: &mut TestAppContext) {
+        let (mac, awake) = open(Settings::default(), cx);
+        awake.update(cx, |awake, cx| awake.start_for(Some(30), cx));
+        // The clock was wrong, and macOS corrects it while the app does not run.
+        mac.change_clock(SignedDuration::from_hours(-1));
+        let awake = restart(&mac, awake, SignedDuration::ZERO, cx);
+        let end = mac.now().timestamp() + SignedDuration::from_mins(30);
+        let expected = describe(&Until::Time(end));
+        assert_eq!(interrupted(&awake, cx), Some(expected));
+        // The user sees the correction also after the start of the app.
+        mac.change_clock(SignedDuration::from_hours(-1));
+        awake.update(cx, Awake::continue_session);
+        awake.read_with(cx, |awake, _| {
+            assert_eq!(awake.remaining(), Some(SignedDuration::from_mins(30)));
+            let session = awake.session().unwrap();
+            assert_eq!(session.started_at, mac.now().timestamp());
+        });
+    }
+
+    #[gpui::test]
+    fn the_work_of_the_last_run_appears_once(cx: &mut TestAppContext) {
+        let settings = Settings {
+            rules: vec![
+                display_rule(),
+                Rule {
+                    id: 2,
+                    condition: Condition::PowerAdapter,
+                    ..display_rule()
+                },
+            ],
+            ..Settings::default()
+        };
+        let (mac, awake) = open(settings, cx);
+        awake.update(cx, |awake, cx| awake.start_for(None, cx));
+        let last_run = awake.read_with(cx, |awake, _| awake.unfinished.clone().unwrap());
+        // The app ended after it wrote the history, and before it removed the work.
+        let mut history = fixtures::history();
+        history.splice(0..0, last_run.entries());
+        let count = history.len();
+        let system = Box::new(mac.clone());
+        let awake = cx.new(|cx| Awake::new(system, history, Some(last_run), cx));
+        awake.read_with(cx, |awake, _| assert_eq!(awake.history().len(), count));
     }
 }

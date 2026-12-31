@@ -40,7 +40,8 @@ impl Preferences {
                 theme,
             ));
         }
-        let total = duration(time_awake(history, now.timestamp() - WEEK));
+        let end = now.timestamp();
+        let total = duration(time_awake(history, end - WEEK, end));
         let last = history.len() - 1;
         let entries = history.iter().enumerate().map(|(index, entry)| {
             line(entry, now, theme).when(index < last, |this| {
