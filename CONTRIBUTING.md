@@ -35,6 +35,7 @@ The terminal shows only errors by default. To see warnings also, set the environ
 | `crates/yoake_core` | The decisions, without `unsafe` code and without calls to macOS |
 | `crates/yoake_core/src/keeper.rs` | Decides from the session, the rules, and the battery whether the Mac stays awake |
 | `crates/yoake_core/src/session.rs`, `rule.rs`, `battery.rs` | The end of a session, the conditions of the rules, and the limits of the battery |
+| `crates/yoake_core/src/history.rs` | The periods in the history, and their total time |
 | `crates/yoake_core/src/load.rs` | The limits below which the Mac has little work |
 | `crates/yoake_core/src/process.rs` | Selects the commands that a user waits for, and creates their titles |
 | `crates/yoake_core/src/explanation.rs` | Explains the requests of other programs in plain words |

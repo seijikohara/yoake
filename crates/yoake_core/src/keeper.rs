@@ -6,8 +6,8 @@ use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Afterwards, App, BatteryGuard, Condition, Load, Objection, Power, Process, Rule, RunningApp,
-    Screen, Session, Until,
+    Afterwards, App, BatteryGuard, Condition, Load, Objection, Power, Process, Rule, RuleRecord,
+    RunningApp, Screen, Session, Until,
 };
 
 /// The state of the Mac at one point in time.
@@ -63,6 +63,17 @@ pub struct Keeper {
     /// How long the load has been below the limit of each rule with
     /// [`Condition::Busy`].
     quiet_times_of_rules: HashMap<u32, QuietTime>,
+    /// The rules that keep the Mac awake now.
+    working_rules: Vec<WorkingRule>,
+    ended_rules: Vec<RuleRecord>,
+}
+
+/// A rule that keeps the Mac awake.
+#[derive(Clone, Debug)]
+struct WorkingRule {
+    id: u32,
+    condition: Condition,
+    started_at: Timestamp,
 }
 
 /// The time with a low load after which [`Condition::Busy`] becomes false. Most
@@ -202,6 +213,7 @@ impl Keeper {
         let record = self.end_session(now, EndReason::Stopped);
         self.stopped_rules.append(&mut self.state.active_rules);
         self.update_demand();
+        self.update_working_rules(now);
         record
     }
 
@@ -261,6 +273,7 @@ impl Keeper {
         events.extend(record.map(Event::SessionEnded));
         self.observe_rules(observation, &mut events);
         self.update_demand();
+        self.update_working_rules(now);
 
         let held_back = match end {
             Some(EndReason::Battery(objection)) => Some(objection),
@@ -272,6 +285,11 @@ impl Keeper {
             events.push(Event::HeldBack(objection));
         }
         events
+    }
+
+    /// Returns the periods of rules that ended since the last call.
+    pub fn take_ended_rules(&mut self) -> Vec<RuleRecord> {
+        mem::take(&mut self.ended_rules)
     }
 
     /// Returns the result of the last observation, and of the commands after it.
@@ -378,6 +396,50 @@ impl Keeper {
                 (false, true) => events.push(Event::RuleStarted(rule.id)),
                 (true, false) => events.push(Event::RuleEnded(rule.id)),
                 _ => {}
+            }
+        }
+    }
+
+    /// Records which rules keep the Mac awake, and which ones lost their effect.
+    fn update_working_rules(&mut self, now: Timestamp) {
+        let objection = self.objection();
+        let state = &self.state;
+        let works = |id: u32| objection.is_none() && state.active_rules.contains(&id);
+        let is_unchanged = |working: &WorkingRule| {
+            self.rules.iter().any(|rule| {
+                rule.id == working.id && rule.is_enabled && rule.condition == working.condition
+            })
+        };
+        let ended = self
+            .working_rules
+            .extract_if(.., |working| !works(working.id) || !is_unchanged(working));
+        self.ended_rules.extend(ended.map(|working| {
+            let reason = if !is_unchanged(&working) || self.stopped_rules.contains(&working.id) {
+                EndReason::Stopped
+            } else {
+                objection
+                    .filter(|_| state.active_rules.contains(&working.id))
+                    .map_or(EndReason::Completed, EndReason::Battery)
+            };
+            RuleRecord {
+                condition: working.condition,
+                started_at: working.started_at,
+                // The clock can show an earlier time after a correction.
+                ended_at: now.max(working.started_at),
+                reason,
+            }
+        }));
+        for rule in self.rules.iter().filter(|rule| works(rule.id)) {
+            if !self
+                .working_rules
+                .iter()
+                .any(|working| working.id == rule.id)
+            {
+                self.working_rules.push(WorkingRule {
+                    id: rule.id,
+                    condition: rule.condition.clone(),
+                    started_at: now,
+                });
             }
         }
     }
@@ -1081,6 +1143,71 @@ mod tests {
         mac.keeper.set_rules(vec![display_rule()]);
         assert_eq!(mac.demand(), None);
         assert_eq!(mac.observe(), [Event::RuleStarted(RULE)]);
+    }
+
+    /// Returns the length in seconds and the reason of each ended period.
+    fn ended_rules(mac: &mut Mac) -> Vec<(i64, EndReason)> {
+        let records = mac.keeper.take_ended_rules().into_iter();
+        let period = |record: RuleRecord| {
+            assert_eq!(record.condition, Condition::ExternalDisplay);
+            let length = record.ended_at.duration_since(record.started_at);
+            (length.as_secs(), record.reason)
+        };
+        records.map(period).collect()
+    }
+
+    #[test]
+    fn the_period_of_a_rule_has_the_reason_for_its_end() {
+        let mut mac = Mac::new(vec![display_rule()]);
+        mac.after(5);
+        mac.displays(1).after(5);
+        mac.after(60);
+        assert_eq!(ended_rules(&mut mac), []);
+        mac.displays(0).after(30);
+        assert_eq!(ended_rules(&mut mac), [(90, EndReason::Completed)]);
+        assert_eq!(ended_rules(&mut mac), [], "each period appears once");
+
+        mac.displays(1).after(5);
+        mac.after(20);
+        mac.stop();
+        assert_eq!(ended_rules(&mut mac), [(20, EndReason::Stopped)]);
+        mac.after(5);
+        assert_eq!(ended_rules(&mut mac), []);
+    }
+
+    #[test]
+    fn a_rule_without_an_effect_has_no_period() {
+        let mut mac = Mac::new(vec![display_rule()]);
+        mac.charge(19).displays(1).after(5);
+        mac.after(60);
+        assert_eq!(ended_rules(&mut mac), []);
+        mac.charge(50).after(5);
+        mac.charge(19).after(10);
+        let reason = EndReason::Battery(Objection::LowCharge(20));
+        assert_eq!(ended_rules(&mut mac), [(10, reason)]);
+    }
+
+    #[test]
+    fn a_changed_rule_starts_another_period() {
+        let disabled = Rule {
+            is_enabled: false,
+            ..display_rule()
+        };
+        let changed = rule(Condition::PowerAdapter);
+        for rules in [vec![disabled], vec![changed], Vec::new()] {
+            let mut mac = Mac::new(vec![display_rule()]);
+            mac.displays(1).after(5);
+            let screen = Screen::MayTurnOff;
+            mac.keeper.set_rules(vec![Rule {
+                screen,
+                ..display_rule()
+            }]);
+            mac.after(5);
+            assert_eq!(ended_rules(&mut mac), [], "the condition is the same");
+            mac.keeper.set_rules(rules);
+            mac.after(5);
+            assert_eq!(ended_rules(&mut mac), [(10, EndReason::Stopped)]);
+        }
     }
 
     #[test]

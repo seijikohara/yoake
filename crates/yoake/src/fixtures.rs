@@ -5,8 +5,8 @@ use std::{any::Any, cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 use gpui::{App, AppContext as _, Entity};
 use jiff::{SignedDuration, Timestamp, ToSpan as _, ZonedDateTime, civil::date, tz::TimeZone};
 use yoake_core::{
-    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Load, Place, Power,
-    PowerSource, Process, ProcessId, Record, Rule, RunningApp, Schedule, Screen, Until,
+    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Entry, Load, Place, Power,
+    PowerSource, Process, ProcessId, Record, Rule, RuleRecord, RunningApp, Schedule, Screen, Until,
 };
 use yoake_macos::{AppIcon, Error, SleepTimers};
 
@@ -382,8 +382,21 @@ pub fn rules() -> Vec<Rule> {
     ]
 }
 
+/// Returns the periods of the last days in which the app kept the Mac awake.
+pub fn history() -> Vec<Entry> {
+    let mut history: Vec<_> = sessions().into_iter().map(Entry::Session).collect();
+    let rule = RuleRecord {
+        condition: rules().swap_remove(0).condition,
+        started_at: ago(SignedDuration::from_mins(9 * 60 + 20)),
+        ended_at: ago(SignedDuration::from_mins(5 * 60 + 40)),
+        reason: EndReason::Completed,
+    };
+    history.insert(1, Entry::Rule(rule));
+    history
+}
+
 /// Returns sessions of the last days.
-pub fn history() -> Vec<Record> {
+pub fn sessions() -> Vec<Record> {
     let record =
         |until, start: SignedDuration, length: SignedDuration, reason, afterwards| Record {
             until,

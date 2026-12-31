@@ -646,7 +646,7 @@ fn the_battery_page_protects_the_battery(cx: &mut TestAppContext) {
     assert_eq!(settings(cx).guard.minimum_charge, Some(50));
     awake.read_with(cx, |awake, _| {
         assert!(!awake.is_awake());
-        assert!(matches!(awake.history()[0].reason, EndReason::Battery(_)));
+        assert!(matches!(awake.history()[0].reason(), EndReason::Battery(_)));
     });
 
     click("Off", cx);
@@ -677,7 +677,7 @@ fn the_history_contains_the_stopped_session(cx: &mut TestAppContext) {
     mac.advance(SignedDuration::from_mins(20));
     click("Stop", cx);
     let record = awake.read_with(cx, |awake, _| awake.history()[0].clone());
-    assert_eq!(record.reason, EndReason::Stopped);
-    let length = record.ended_at.duration_since(record.started_at);
+    assert_eq!(record.reason(), EndReason::Stopped);
+    let length = record.ended_at().duration_since(record.started_at());
     assert_eq!(length, SignedDuration::from_mins(20));
 }

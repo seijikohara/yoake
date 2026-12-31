@@ -151,7 +151,7 @@ Without a session and without rules, a closed panel needs no timer. Yoake then w
 - **Delay of a rule:** Yoake looks for commands every 10 seconds, so a rule can miss a short command. A rule for busy processors ends 60 to 70 seconds after the work.
 - **Apps without an icon in the Dock:** The lists also contain background programs of other developers, because macOS does not tell which apps have an icon in the menu bar.
 - **Other programs:** Yoake derives the reasons from the names of the programs and their requests. It cannot end these requests.
-- **History:** The history contains the last 100 sessions. The list and the total do not include the time in which a rule kept the Mac awake.
+- **History:** The history contains the last 250 sessions and the last 250 active times of rules. The limit keeps the file below 150 kB.
 - **End of the app:** A session ends when Yoake quits. It does not continue after a restart, and the history does not contain it.
 - **Not included:** Yoake does not move the pointer to simulate input.
 

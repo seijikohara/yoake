@@ -267,7 +267,7 @@ impl Output<'_> {
         scene = Scene::new();
         scene.mac.0.borrow_mut().apps = fixtures::apps();
         let ended = |_: &mut Window, cx: &mut Context<Toast>| {
-            let record = fixtures::history().remove(0);
+            let record = fixtures::sessions().remove(0);
             Toast::new(end_message(Awake::shared(cx).read(cx), &record, cx), false)
         };
         self.window(

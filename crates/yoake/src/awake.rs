@@ -9,9 +9,9 @@ use jiff::{
     civil::{Date, Time},
 };
 use yoake_core::{
-    Afterwards, Condition, EndReason, Event, Explanation, Keeper, Objection, Observation, Place,
-    Power, Process, Record, Request, Rule, RunningApp, Screen, Session, StartRequest, State, Until,
-    UntilRequest, explain, suggestions,
+    Afterwards, Condition, EndReason, Entry, Event, Explanation, Keeper, Objection, Observation,
+    Place, Power, Process, Record, Request, Rule, RunningApp, Screen, Session, StartRequest, State,
+    Until, UntilRequest, explain, suggestions,
 };
 use yoake_macos::{Error, SleepTimers};
 
@@ -79,7 +79,7 @@ pub struct Awake {
     last: Observation,
     explanations: Vec<Explanation>,
     sleep_timers: SleepTimers,
-    history: Vec<Record>,
+    history: Vec<Entry>,
     is_panel_open: bool,
     /// The reason why macOS does not follow the current demand. An earlier request
     /// can still keep the Mac awake.
@@ -90,7 +90,7 @@ pub struct Awake {
 }
 
 impl Awake {
-    pub fn new(mut system: Box<dyn System>, history: Vec<Record>, cx: &mut Context<Self>) -> Self {
+    pub fn new(mut system: Box<dyn System>, history: Vec<Entry>, cx: &mut Context<Self>) -> Self {
         let settings = cx.global::<Settings>();
         let keeper = Keeper::new(settings.rules.clone(), settings.guard);
         cx.observe_global::<Settings>(|this, cx| {
@@ -213,8 +213,8 @@ impl Awake {
         &self.explanations
     }
 
-    /// Returns the ended sessions, the newest first.
-    pub fn history(&self) -> &[Record] {
+    /// Returns the ended sessions and the ended periods of rules, the newest first.
+    pub fn history(&self) -> &[Entry] {
         &self.history
     }
 
@@ -301,7 +301,7 @@ impl Awake {
             started_at: self.system.now().timestamp(),
             deadline: length.map(|length| self.system.uptime() + length),
         });
-        self.remember(replaced);
+        self.remember(replaced.map(Entry::Session));
         self.retry(cx);
     }
 
@@ -332,7 +332,7 @@ impl Awake {
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         self.cancel_sleep(cx);
         let record = self.keeper.stop(self.system.now().timestamp());
-        self.remember(record);
+        self.remember(record.map(Entry::Session));
         self.refresh(cx);
     }
 
@@ -464,6 +464,8 @@ impl Awake {
                 Event::RuleStarted(_) | Event::RuleEnded(_) => {}
             }
         }
+        let ended_rules = self.keeper.take_ended_rules();
+        self.remember(ended_rules.into_iter().map(Entry::Rule));
         self.apply(cx);
         if self.is_panel_open {
             let own_process = std::process::id().cast_signed();
@@ -481,7 +483,7 @@ impl Awake {
             // The battery guard has its own notice.
             cx.emit(Notice::Ended(record.clone()));
         }
-        self.remember(Some(record));
+        self.remember(Some(Entry::Session(record)));
         if sleeps {
             let planned = self.last.now.timestamp() + SLEEP_DELAY;
             let task = cx.spawn(async move |this, cx| {
@@ -505,9 +507,9 @@ impl Awake {
         cx.notify();
     }
 
-    fn remember(&mut self, record: Option<Record>) {
-        if let Some(record) = record {
-            settings::add_to_history(&mut self.history, record);
+    fn remember(&mut self, entries: impl IntoIterator<Item = Entry>) {
+        for entry in entries {
+            settings::add_to_history(&mut self.history, entry);
         }
     }
 
@@ -618,13 +620,21 @@ pub fn end_message(awake: &Awake, record: &Record, cx: &App) -> String {
     }
 }
 
-/// Describes why a session ended.
+/// Describes a period in the history, such as "Until cargo build ends".
+pub fn describe_entry(entry: &Entry) -> String {
+    match entry {
+        Entry::Session(record) => describe(&record.until),
+        Entry::Rule(record) => record.condition.description(),
+    }
+}
+
+/// Describes why a session or the period of a rule ended.
 pub const fn describe_end(reason: EndReason) -> &'static str {
     match reason {
-        EndReason::Completed => "Completed",
-        EndReason::Stopped => "Stopped",
-        EndReason::Replaced => "Replaced by another session",
-        EndReason::Battery(_) => "Ended to protect the battery",
+        EndReason::Completed => "completed",
+        EndReason::Stopped => "stopped",
+        EndReason::Replaced => "replaced by another session",
+        EndReason::Battery(_) => "ended to protect the battery",
     }
 }
 
@@ -766,7 +776,7 @@ mod tests {
         cx.read(|cx| {
             assert!(matches!(notices.read(cx)[..], [Notice::Ended(_)]));
             let history = awake.read(cx).history();
-            assert_eq!(history[0].reason, EndReason::Completed);
+            assert_eq!(history[0].reason(), EndReason::Completed);
         });
     }
 
@@ -941,6 +951,29 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_history_contains_the_period_of_a_rule(cx: &mut TestAppContext) {
+        let settings = Settings {
+            rules: vec![display_rule()],
+            ..Settings::default()
+        };
+        let (mac, awake) = open(settings, cx);
+        let count = fixtures::history().len();
+        assert!(awake.read_with(cx, |awake, _| awake.is_awake()));
+        mac.advance(SignedDuration::from_mins(20));
+        mac.connect_displays(0);
+        cx.run_until_parked();
+        awake.read_with(cx, |awake, _| {
+            assert_eq!(awake.history().len(), count + 1);
+            let entry = &awake.history()[0];
+            let description = describe_entry(entry);
+            assert_eq!(description, "While an external display is connected");
+            assert_eq!(entry.reason(), EndReason::Completed);
+            let length = entry.ended_at().duration_since(entry.started_at());
+            assert_eq!(length, SignedDuration::from_mins(20));
+        });
+    }
+
+    #[gpui::test]
     fn an_app_without_an_icon_still_runs(cx: &mut TestAppContext) {
         let app = fixtures::apps().remove(1).app;
         let rule = Rule {
@@ -1111,7 +1144,7 @@ mod tests {
                 Until::Time(fixtures::in_minutes(42)),
                 "Your session ended at 23:30",
             ),
-            (fixtures::history().remove(0).until, "npm run build ended"),
+            (fixtures::sessions().remove(0).until, "npm run build ended"),
             (Until::AppQuits(app), "Safari quit"),
             (
                 Until::Quiet { minutes: 10 },
@@ -1122,7 +1155,7 @@ mod tests {
         let message = |until: &Until, cx: &mut TestAppContext| {
             let record = Record {
                 until: until.clone(),
-                ..fixtures::history().remove(0)
+                ..fixtures::sessions().remove(0)
             };
             awake.read_with(cx, |awake, cx| end_message(awake, &record, cx))
         };

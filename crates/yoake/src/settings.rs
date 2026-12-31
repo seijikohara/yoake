@@ -4,10 +4,12 @@
 //! the app can have saved them, because all versions share the user defaults. An
 //! unreadable part must therefore not affect the other parts.
 
+use std::mem;
+
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
-use yoake_core::{Afterwards, BatteryGuard, Record, Rule, Screen};
+use yoake_core::{Afterwards, BatteryGuard, Entry, Rule, Screen};
 use yoake_macos::{Shortcut, read_text, write_text};
 
 const SETTINGS_KEY: &str = "Settings";
@@ -16,9 +18,13 @@ const HISTORY_KEY: &str = "History";
 const BACKUP_SUFFIX: &str = "Backup";
 /// The fields without which a rule has no meaning.
 const REQUIRED_FIELDS_OF_RULE: [&str; 2] = ["id", "condition"];
-/// The number of sessions in the history. A larger list helps nobody and slows
-/// the start of the app.
-const HISTORY_LENGTH: usize = 100;
+/// The largest number of sessions in the history, and also of periods of rules. A
+/// rule that often becomes active must not remove the sessions.
+///
+/// An entry needs about 250 bytes in the memory and in the file. A complete history
+/// needs about 125 kB, which is less than 1% of the memory of the app. The app writes
+/// the complete history after each period.
+const ENTRIES_OF_EACH_KIND: usize = 250;
 
 /// The lengths of the sessions that the user can start with one click, in
 /// minutes, and their names. `None` has no end.
@@ -99,20 +105,25 @@ pub fn change(cx: &mut App, change: impl FnOnce(&mut Settings)) {
     cx.set_global(settings);
 }
 
-/// Reads the sessions of the last days, the newest first.
-pub fn load_history() -> Vec<Record> {
+/// Reads the periods in which the app kept the Mac awake, the newest first.
+pub fn load_history() -> Vec<Entry> {
     read(HISTORY_KEY, parse_history).unwrap_or_default()
 }
 
-/// Adds a session to the history and saves it.
-pub fn add_to_history(history: &mut Vec<Record>, record: Record) {
-    history.insert(0, record);
-    history.truncate(HISTORY_LENGTH);
+/// Adds a period to the history and saves it.
+pub fn add_to_history(history: &mut Vec<Entry>, entry: Entry) {
+    let kind = mem::discriminant(&entry);
+    history.insert(0, entry);
+    let same_kind = history.iter().enumerate();
+    let mut same_kind = same_kind.filter(|(_, entry)| mem::discriminant(*entry) == kind);
+    if let Some((oldest, _)) = same_kind.nth(ENTRIES_OF_EACH_KIND) {
+        history.remove(oldest);
+    }
     write(HISTORY_KEY, history);
 }
 
-/// Removes all sessions from the history.
-pub fn clear_history(history: &mut Vec<Record>) {
+/// Removes all periods from the history.
+pub fn clear_history(history: &mut Vec<Entry>) {
     history.clear();
     write(HISTORY_KEY, history);
 }
@@ -156,8 +167,8 @@ fn parse_settings(text: &str) -> serde_json::Result<Settings> {
     })
 }
 
-/// Reads the history without the unreadable sessions.
-fn parse_history(text: &str) -> serde_json::Result<Vec<Record>> {
+/// Reads the history without the unreadable periods.
+fn parse_history(text: &str) -> serde_json::Result<Vec<Entry>> {
     parse_items(serde_json::from_str(text)?, serde_json::from_value)
 }
 
@@ -220,7 +231,7 @@ fn save_text(key: &str, text: &str) {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use yoake_core::Condition;
+    use yoake_core::{Condition, EndReason, Objection};
 
     use super::*;
 
@@ -340,10 +351,53 @@ mod tests {
     fn an_unreadable_session_does_not_delete_the_history() {
         let history = crate::fixtures::history();
         let mut saved = serde_json::to_value(&history).unwrap();
-        saved[1]["until"] = json!({"Moon": 1});
+        saved[0]["until"] = json!({"Moon": 1});
         let result = parse_history(&saved.to_string()).unwrap();
-        assert_eq!(result.len(), history.len() - 1);
-        assert_eq!((&result[0], &result[1]), (&history[0], &history[2]));
+        assert_eq!(result, history[1..]);
+    }
+
+    #[test]
+    fn the_history_of_an_older_version_stays_readable() {
+        let text = r#"[{
+            "until": {"ProcessEnds": {"id": {"number": 7, "started_at": 5}, "name": "make"}},
+            "started_at": "2026-12-29T10:00:00Z",
+            "ended_at": "2026-12-29T10:30:00Z",
+            "reason": {"Battery": {"LowCharge": 20}},
+            "afterwards": "Nothing"
+        }]"#;
+        let history = parse_history(text).unwrap();
+        let [Entry::Session(record)] = &history[..] else {
+            panic!("the history has one session, but got {history:?}");
+        };
+        assert_eq!(crate::awake::describe(&record.until), "Until make ends");
+        assert_eq!(record.reason, EndReason::Battery(Objection::LowCharge(20)));
+    }
+
+    #[test]
+    fn the_history_keeps_both_kinds() {
+        let text = serde_json::to_string(&crate::fixtures::history()).unwrap();
+        assert_eq!(parse_history(&text).unwrap(), crate::fixtures::history());
+    }
+
+    #[test]
+    fn a_frequent_rule_does_not_remove_the_sessions() {
+        let entries = crate::fixtures::history();
+        let is_rule = |entry: &Entry| matches!(entry, Entry::Rule(_));
+        let rule = entries.iter().find(|entry| is_rule(entry)).unwrap();
+        let session = entries.iter().find(|entry| !is_rule(entry)).unwrap();
+        let mut history = Vec::new();
+        add_to_history(&mut history, session.clone());
+        for _ in 0..ENTRIES_OF_EACH_KIND + 5 {
+            add_to_history(&mut history, rule.clone());
+        }
+        assert_eq!(history.len(), ENTRIES_OF_EACH_KIND + 1);
+        assert_eq!(history.last(), Some(session));
+        for _ in 0..ENTRIES_OF_EACH_KIND {
+            add_to_history(&mut history, session.clone());
+        }
+        assert_eq!(history.len(), 2 * ENTRIES_OF_EACH_KIND);
+        let size = serde_json::to_string(&history).unwrap().len();
+        assert!(size < 150_000, "{size} bytes");
     }
 
     #[test]

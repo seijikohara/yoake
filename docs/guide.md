@@ -266,25 +266,29 @@ The page **Battery** then shows that your session keeps the Mac awake.
 ## Read the history
 
 Click **Settings** in the panel, and select **History**.
-The page lists the last 100 sessions with their end, their length, and their start.
+The page lists the last 250 sessions and the last 250 times in which a rule kept the Mac awake.
+Each line shows the end or the condition, the kind, the result, the length, and the start.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/settings-history-dark.png">
-  <img src="images/settings-history-light.png" alt="The page History with a total of 6 hours and 21 minutes and four sessions" width="560">
+  <img src="images/settings-history-light.png" alt="The page History with a total of 8 hours and 1 minute, four sessions, and one rule" width="560">
 </picture>
 
 | Result | Meaning |
 | --- | --- |
-| **Completed** | The session reached its end |
-| **Completed, then sleep** | The session reached its end, and Yoake announced the sleep of the Mac |
-| **Stopped** | You stopped the session |
-| **Replaced by another session** | You started another session |
-| **Ended to protect the battery** | A [limit of the battery](#protect-the-battery) ended the session |
+| **Session: completed** | The session reached its end |
+| **Session: completed, then sleep** | The session reached its end, and Yoake announced the sleep of the Mac |
+| **Session: stopped** | You stopped the session |
+| **Session: replaced by another session** | You started another session |
+| **Session: ended to protect the battery** | A [limit of the battery](#protect-the-battery) ended the session |
+| **Rule: completed** | The condition of the rule became false |
+| **Rule: stopped** | You clicked **Stop**, or you changed, turned off, or removed the rule |
+| **Rule: ended to protect the battery** | A [limit of the battery](#protect-the-battery) ended the effect of the rule |
 
-The total is the length of the listed sessions in the last 7 days.
-It does not contain the current session or the time in which a rule kept the Mac awake.
+The total is the time in the last 7 days in which a listed session or a listed rule applied.
+The time of several entries at once counts only once. The total does not contain the current session or an active rule.
 
-To delete all sessions, click **Clear history** and confirm the question. You cannot restore them.
+To delete all entries, click **Clear history** and confirm the question. You cannot restore them.
 The history exists only on your Mac.
 
 ## Change the settings

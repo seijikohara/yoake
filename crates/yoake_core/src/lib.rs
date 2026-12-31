@@ -8,6 +8,7 @@
 mod battery;
 mod explanation;
 mod format;
+mod history;
 mod keeper;
 mod load;
 mod process;
@@ -19,6 +20,7 @@ mod words;
 pub use battery::{BatteryGuard, Objection, Power, PowerSource};
 pub use explanation::{Assertion, AssertionKind, Explanation, explain};
 pub use format::{clock, duration, short_duration};
+pub use history::{Entry, RuleRecord, time_awake};
 pub use keeper::{EndReason, Event, Keeper, Observation, Record, State};
 pub use load::Load;
 pub use process::{App, Place, Process, ProcessId, RunningApp, SUDO, suggestions};
