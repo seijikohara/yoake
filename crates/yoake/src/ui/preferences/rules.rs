@@ -1,11 +1,15 @@
 //! The list of the rules and the editor of one rule.
 
 use gpui_kit::{
-    App, Context, Div, Entity, Role, SharedString, Stateful, Subscription, Toggled, Window,
+    App, Context, Div, Entity, Role, SharedString, Stateful, Subscription, Window,
     component::{
         ActiveTheme as _, Disableable as _, Icon, Sizable as _,
         button::ButtonVariants as _,
+        button::{Toggle, ToggleGroup, ToggleVariants as _},
+        h_flex,
         input::{Input, InputEvent, InputState},
+        radio::{Radio, RadioGroup},
+        time_field::TimeFieldState,
     },
     div,
     prelude::*,
@@ -19,10 +23,10 @@ use crate::{
     assets::IconName,
     settings::{Settings, change},
     system::IconSource,
+    theme::BODY,
     ui::components::{
-        CONTROL_HEIGHT, ROW_HEIGHT, app_icon, button, control, group_apps, icon, icon_button, note,
-        radio_group, row, row_text, section_title, surface, switch, switch_control, time_stepper,
-        track,
+        ROW_HEIGHT, app_icon, button, choice, control_text, group_apps, icon, icon_button, note,
+        row, row_text, section_title, surface, switch, switch_line, time_field,
     },
 };
 
@@ -30,6 +34,13 @@ const DAY_LABELS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /// The loads that the user can select, in percent.
 const LOADS: [(u8, &str); 4] = [(10, "10%"), (25, "25%"), (50, "50%"), (75, "75%")];
 const DEFAULT_LOAD: u8 = 50;
+const DEFAULT_SCHEDULE: Schedule = Schedule {
+    days: Days::WORKDAYS,
+    from: Time::constant(9, 0, 0, 0),
+    to: Time::constant(18, 0, 0, 0),
+};
+/// The number of conditions in a line.
+const KIND_COLUMNS: u16 = 3;
 /// The number of apps that the editor shows without scrolling.
 const VISIBLE_APPS: f32 = 3.5;
 
@@ -95,10 +106,12 @@ pub(super) struct Draft {
     kind: Kind,
     app: Option<yoake_core::App>,
     command: Entity<InputState>,
-    schedule: Schedule,
+    days: Days,
+    from: Entity<TimeFieldState>,
+    to: Entity<TimeFieldState>,
     load: u8,
     screen: Screen,
-    _command_events: Subscription,
+    _subscriptions: [Subscription; 3],
 }
 
 impl Draft {
@@ -110,28 +123,43 @@ impl Draft {
             InputEvent::PressEnter { .. } => this.save_draft(cx),
             _ => {}
         });
+        let schedule = match rule.map(|rule| &rule.condition) {
+            Some(Condition::Schedule(schedule)) => *schedule,
+            _ => DEFAULT_SCHEDULE,
+        };
+        let mut field = |time| {
+            cx.new(|cx| {
+                let mut field = TimeFieldState::new(window, cx);
+                field.set_time(time, window, cx);
+                field
+            })
+        };
+        let (from, to) = (field(schedule.from), field(schedule.to));
+        let subscriptions = [
+            events,
+            cx.observe(&from, |_, _, cx| cx.notify()),
+            cx.observe(&to, |_, _, cx| cx.notify()),
+        ];
         let mut draft = Self {
             id: rule.map(|rule| rule.id),
             kind: rule.map_or(Kind::App, |rule| Kind::of(&rule.condition)),
             app: None,
             command,
-            schedule: Schedule {
-                days: Days::WORKDAYS,
-                from: Time::constant(9, 0, 0, 0),
-                to: Time::constant(18, 0, 0, 0),
-            },
+            days: schedule.days,
+            from,
+            to,
             load: DEFAULT_LOAD,
             screen: rule.map_or_else(Screen::default, |rule| rule.screen),
-            _command_events: events,
+            _subscriptions: subscriptions,
         };
         match rule.map(|rule| &rule.condition) {
             Some(Condition::AppRuns(app)) => draft.app = Some(app.clone()),
             Some(Condition::CommandRuns(name)) => draft
                 .command
                 .update(cx, |input, cx| input.set_value(name.clone(), window, cx)),
-            Some(Condition::Schedule(schedule)) => draft.schedule = *schedule,
             Some(Condition::Busy { percent }) => draft.load = *percent,
-            Some(Condition::ExternalDisplay | Condition::PowerAdapter) | None => {}
+            Some(Condition::Schedule(_) | Condition::ExternalDisplay | Condition::PowerAdapter)
+            | None => {}
         }
         draft
     }
@@ -148,8 +176,12 @@ impl Draft {
                 "" => Err("Enter the name of a command"),
                 name => Ok(Condition::CommandRuns(name.to_owned())),
             },
-            Kind::Schedule if self.schedule.days.is_empty() => Err("Select at least one day"),
-            Kind::Schedule => Ok(Condition::Schedule(self.schedule)),
+            Kind::Schedule if self.days.is_empty() => Err("Select at least one day"),
+            Kind::Schedule => Ok(Condition::Schedule(Schedule {
+                days: self.days,
+                from: self.from.read(cx).time(),
+                to: self.to.read(cx).time(),
+            })),
             Kind::ExternalDisplay => Ok(Condition::ExternalDisplay),
             Kind::PowerAdapter => Ok(Condition::PowerAdapter),
             Kind::Busy => Ok(Condition::Busy { percent: self.load }),
@@ -247,11 +279,10 @@ impl Preferences {
         } else {
             cx.theme().muted_foreground
         };
-        let toggle = switch_control(
+        let (line, switch) = switch_line(
             ("rule", id),
             description.clone(),
             rule.is_enabled,
-            cx,
             move |is_on, _, cx| {
                 change(cx, |settings| {
                     if let Some(rule) = settings.rules.iter_mut().find(|rule| rule.id == id) {
@@ -259,12 +290,8 @@ impl Preferences {
                     }
                 });
             },
-        )
-        .flex_1()
-        .min_w_0()
-        .gap_3()
-        .child(track(rule.is_enabled, cx))
-        .child(
+        );
+        let line = line.flex_1().min_w_0().child(switch).child(
             div()
                 .flex_1()
                 .min_w_0()
@@ -279,7 +306,7 @@ impl Preferences {
             .pl_3()
             .pr_2()
             .py_2()
-            .child(toggle)
+            .child(line)
             .child(
                 icon_button(
                     ("edit", id),
@@ -350,7 +377,8 @@ impl Preferences {
             return;
         };
         draft.kind = kind;
-        if kind == Kind::Command {
+        // The arrow keys select the next condition, so the focus must stay there.
+        if kind == Kind::Command && !window.last_input_was_keyboard() {
             draft
                 .command
                 .update(cx, |input, cx| input.focus(window, cx));
@@ -379,40 +407,34 @@ impl Preferences {
         let Some(draft) = &self.draft else {
             return div();
         };
-        let selected = draft.kind;
+        let selected = Kind::ALL.iter().position(|kind| *kind == draft.kind);
         let kinds = Kind::ALL.map(|kind| {
-            let is_selected = kind == selected;
-            let hover = cx.theme().accent;
-            let color = if is_selected {
-                cx.theme().foreground
-            } else {
-                cx.theme().muted_foreground
-            };
-            control(kind.label(), Role::RadioButton, kind.label(), cx)
-                .aria_toggled(Toggled::from(is_selected))
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(ROW_HEIGHT)
-                .px_2()
-                .rounded(px(6.))
-                .text_color(color)
-                .when(is_selected, |this| this.bg(cx.theme().secondary_hover))
-                .when(!is_selected, |this| {
-                    this.hover(move |style| style.bg(hover))
-                })
-                .active(|style| style.opacity(0.7))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_kind(kind, window, cx);
-                }))
-                .child(icon(kind.icon(), color))
-                .child(kind.label())
+            Radio::new(kind.label())
+                .small()
+                .accessibility_label(kind.label())
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .child(icon(kind.icon(), cx.theme().muted_foreground))
+                        .child(control_text(kind.label())),
+                )
         });
+        let kinds = RadioGroup::horizontal("kinds")
+            .grid()
+            .grid_cols(KIND_COLUMNS)
+            .gap_x_2()
+            .gap_y_3()
+            .selected_index(selected)
+            .children(kinds)
+            .on_change(cx.listener(|this, &index: &usize, window, cx| {
+                this.set_kind(Kind::ALL[index], window, cx);
+            }));
         let details = match draft.kind {
             Kind::App => Some(self.app_details(draft, cx).into_any_element()),
             Kind::Command => Some(
                 Input::new(&draft.command)
                     .small()
+                    .text_size(BODY)
                     .aria_label("Name of the command")
                     .into_any_element(),
             ),
@@ -445,19 +467,15 @@ impl Preferences {
             .child(section_title(title))
             .child(
                 div()
-                    .id("kinds")
-                    .role(Role::RadioGroup)
+                    .id("condition")
+                    .role(Role::Group)
                     .aria_label("Condition")
-                    .grid()
-                    .grid_cols(3)
-                    .gap_1()
-                    .children(kinds),
+                    .child(kinds),
             )
             .children(details)
             .child(switch(
                 "Keep the displays on",
                 draft.screen == Screen::StaysOn,
-                cx,
                 set_screen,
             ))
             .child(
@@ -529,74 +547,61 @@ impl Preferences {
     }
 
     fn schedule_details(draft: &Draft, cx: &Context<Self>) -> Div {
-        let days = draft.schedule.days;
-        let toggle = Self::change_draft(cx, |draft, index| {
-            draft.schedule.days = draft.schedule.days.toggled(index);
-        });
-        let buttons = (0..).zip(DAY_LABELS).map(|(index, label)| {
+        let days = draft.days;
+        let set_days = Self::change_draft(cx, |draft, days| draft.days = days);
+        let toggles = (0..).zip(DAY_LABELS).map(|(index, label)| {
             let is_selected = days.contains(index);
-            let toggle = toggle.clone();
-            let (background, hover) = if is_selected {
-                (cx.theme().secondary_hover, cx.theme().secondary_hover)
-            } else {
-                (gpui_kit::transparent_black(), cx.theme().accent)
-            };
-            control(label, Role::CheckBox, label, cx)
-                .aria_toggled(Toggled::from(is_selected))
+            Toggle::new(label)
+                .label(label)
+                .checked(is_selected)
                 .flex_1()
+                .text_size(BODY)
+                // The usual color of a pressed toggle is almost the background.
+                .when(is_selected, |this| {
+                    this.bg(cx.theme().primary)
+                        .text_color(cx.theme().primary_foreground)
+                })
+        });
+        let group = ToggleGroup::new("days")
+            .accessibility_label("Days")
+            .segmented()
+            .outline()
+            .small()
+            .w_full()
+            .children(toggles)
+            .on_click(move |states, window, cx| {
+                let changed = (0..)
+                    .zip(states)
+                    .filter(|&(index, state)| days.contains(index) != *state)
+                    .fold(days, |days, (index, _)| days.toggled(index));
+                set_days(changed, window, cx);
+            });
+        div().flex().flex_col().gap_3().child(group).child(
+            div()
                 .flex()
                 .items_center()
-                .justify_center()
-                .h(CONTROL_HEIGHT)
-                .rounded(px(6.))
-                .bg(background)
-                .hover(move |style| style.bg(hover))
-                .active(|style| style.opacity(0.7))
-                .text_color(if is_selected {
-                    cx.theme().foreground
-                } else {
-                    cx.theme().muted_foreground
-                })
-                .on_click(move |_, window, cx| toggle(index, window, cx))
-                .child(label)
-        });
-        let from = Self::change_draft(cx, |draft, time| draft.schedule.from = time);
-        let to = Self::change_draft(cx, |draft, time| draft.schedule.to = time);
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(div().flex().gap_1().children(buttons))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child("From")
-                    .child(time_stepper("From", draft.schedule.from, cx, from))
-                    .child("to")
-                    .child(time_stepper("To", draft.schedule.to, cx, to)),
-            )
+                .gap_2()
+                .child("From")
+                .child(time_field("From", &draft.from))
+                .child("to")
+                .child(time_field("To", &draft.to)),
+        )
     }
 
     fn load_details(draft: &Draft, cx: &Context<Self>) -> Div {
-        let selected = LOADS
-            .into_iter()
-            .find(|(load, _)| *load == draft.load)
-            .unwrap_or((draft.load, ""));
-        let set_load = Self::change_draft(cx, |draft, (load, _): (u8, &str)| draft.load = load);
+        let set_load = Self::change_draft(cx, |draft, load| draft.load = load);
+        let loads = choice(
+            "Lowest load",
+            &LOADS,
+            draft.load,
+            LOADS.len() as u16,
+            set_load,
+        );
         div()
             .flex()
             .items_center()
-            .gap_3()
+            .gap_4()
             .child("At least")
-            .child(radio_group(
-                "Lowest load",
-                &LOADS,
-                selected,
-                |(_, label)| label,
-                cx,
-                set_load,
-            ))
+            .child(loads)
     }
 }

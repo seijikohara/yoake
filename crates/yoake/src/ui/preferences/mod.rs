@@ -9,8 +9,14 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, FocusHandle, KeystrokeEvent, Pixels, Render, Role,
-    SharedString, Size, Stateful, Subscription, Window, component::ActiveTheme as _, div,
-    prelude::*, px, size,
+    SharedString, Size, Subscription, Window,
+    component::{
+        ActiveTheme as _, Icon, h_flex,
+        tab::{Tab as TabItem, TabBar},
+    },
+    div,
+    prelude::*,
+    px, size,
 };
 use yoake_macos::LoginItemStatus;
 
@@ -23,7 +29,7 @@ use crate::{
     theme::follow_appearance,
     ui::{
         app_icons::AppIcons,
-        components::{close_window, control, icon, note, window_root},
+        components::{close_window, control_text, note, window_root},
     },
     windows,
 };
@@ -178,44 +184,30 @@ impl Preferences {
         }
     }
 
-    fn tabs(&self, cx: &Context<Self>) -> Stateful<Div> {
+    fn tabs(&self, cx: &Context<Self>) -> Div {
+        let selected = Tab::ALL.iter().position(|tab| *tab == self.tab);
         let tabs = Tab::ALL.map(|tab| {
-            let is_selected = tab == self.tab;
-            let hover = cx.theme().accent;
-            let color = if is_selected {
-                cx.theme().foreground
-            } else {
-                cx.theme().muted_foreground
-            };
-            control(tab.label(), Role::Tab, tab.label(), cx)
-                .aria_selected(is_selected)
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .h(px(30.))
-                .px_3()
-                .rounded(px(6.))
-                .text_color(color)
-                .when(is_selected, |this| this.bg(cx.theme().secondary))
-                .when(!is_selected, |this| {
-                    this.hover(move |style| style.bg(hover))
-                })
-                .active(|style| style.opacity(0.7))
-                .on_click(cx.listener(move |this, _, _, cx| this.select(tab, cx)))
-                .child(icon(tab.icon(), color))
-                .child(tab.label())
+            TabItem::new().aria_label(tab.label()).child(
+                h_flex()
+                    .gap_1p5()
+                    .child(Icon::new(tab.icon()).size_4())
+                    .child(control_text(tab.label())),
+            )
         });
+        let bar = TabBar::new("tabs")
+            .segmented()
+            .selected_index(selected.unwrap_or_default())
+            .children(tabs)
+            .on_click(cx.listener(|this, &index: &usize, _, cx| {
+                this.select(Tab::ALL[index], cx);
+            }));
         div()
-            .id("tabs")
-            .role(Role::TabList)
-            .aria_label("Settings")
             .flex()
             .flex_none()
             .justify_center()
-            .gap_1()
             .pt_3()
             .pb_1()
-            .children(tabs)
+            .child(bar)
     }
 }
 

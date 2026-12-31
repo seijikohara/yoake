@@ -6,9 +6,9 @@ mod sky;
 
 use gpui_kit::{
     App, Context, Entity, FocusHandle, Pixels, Render, ScrollHandle, Size, Subscription, Window,
-    div, prelude::*, px, size,
+    component::time_field::TimeFieldState, div, prelude::*, px, size,
 };
-use jiff::{Timestamp, civil::Time};
+use jiff::Timestamp;
 use yoake_macos::{ItemPosition, reduces_motion};
 
 use crate::{
@@ -29,7 +29,7 @@ pub struct Panel {
     awake: Entity<Awake>,
     icons: Entity<AppIcons>,
     /// The end of a session that the user prepares.
-    until: Time,
+    until: Entity<TimeFieldState>,
     /// Whether the panel lists the running apps.
     shows_apps: bool,
     was_awake: bool,
@@ -39,7 +39,7 @@ pub struct Panel {
     scroll: ScrollHandle,
     /// The space on the display. A higher content scrolls.
     pub max_height: Pixels,
-    _subscriptions: [Subscription; 5],
+    _subscriptions: [Subscription; 6],
 }
 
 /// Opens or closes the panel.
@@ -67,9 +67,14 @@ impl Panel {
         awake.update(cx, |awake, cx| awake.set_panel_open(true, cx));
         menu_bar::set_highlighted(true, cx);
         let icons = AppIcons::shared(cx);
+        let end = sections::first_end(awake.read(cx).observation().now.time());
+        let until = cx.new(|cx| {
+            let mut field = TimeFieldState::new(window, cx);
+            field.set_time(end, window, cx);
+            field
+        });
         Self {
             focus,
-            until: sections::first_end(awake.read(cx).observation().now.time()),
             shows_apps: false,
             was_awake: awake.read(cx).is_awake(),
             sunrise: None,
@@ -81,6 +86,7 @@ impl Panel {
                 // For example, "Stop" disappears after its click.
                 cx.on_focus_lost(window, |this, window, cx| this.focus.focus(window, cx)),
                 cx.observe(&awake, |this, _, cx| this.follow_awake(cx)),
+                cx.observe(&until, |_, _, cx| cx.notify()),
                 cx.observe(&icons, |_, _, cx| cx.notify()),
                 cx.on_release(|this, cx| {
                     this.awake
@@ -90,6 +96,7 @@ impl Panel {
             ],
             awake,
             icons,
+            until,
         }
     }
 

@@ -10,7 +10,7 @@ use crate::{
     awake::{Awake, describe_objection},
     settings::{Settings, change},
     theme::{TITLE, tabular_digits},
-    ui::components::{note, radio_group, surface},
+    ui::components::{choice, note, surface},
 };
 
 /// The lowest charges that the user can select, in percent. `None` has no limit.
@@ -26,17 +26,12 @@ impl Preferences {
     pub(super) fn battery(&self, cx: &Context<Self>) -> Div {
         let guard = cx.global::<Settings>().guard;
         let power = self.awake.read(cx).power();
-        let selected = LIMITS
-            .into_iter()
-            .find(|(limit, _)| *limit == guard.minimum_charge)
-            .unwrap_or((guard.minimum_charge, ""));
-        let limits = radio_group(
+        let limits = choice(
             "Lowest charge",
             &LIMITS,
-            selected,
-            |(_, label)| label,
-            cx,
-            |(limit, _), _, cx| change(cx, |settings| settings.guard.minimum_charge = limit),
+            guard.minimum_charge,
+            LIMITS.len() as u16,
+            |limit, _, cx| change(cx, |settings| settings.guard.minimum_charge = limit),
         );
         let result = describe_effect(self.awake.read(cx));
         let muted = cx.theme().muted_foreground;

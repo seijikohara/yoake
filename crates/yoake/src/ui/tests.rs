@@ -158,7 +158,7 @@ fn one_click_continues_the_last_session(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_time_moves_in_quarters_of_an_hour(cx: &mut TestAppContext) {
+fn the_buttons_and_the_keys_change_the_time(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_panel(cx);
     click("Until: later", cx);
     click("Until: later", cx);
@@ -169,14 +169,19 @@ fn the_time_moves_in_quarters_of_an_hour(cx: &mut TestAppContext) {
     // The time follows the six lengths in the order of the focus.
     click("Stop", cx);
     cx.simulate_keystrokes("tab tab tab tab tab tab tab");
-    cx.simulate_keystrokes("shift-up up down shift-down shift-down up");
+    cx.simulate_keystrokes("up up down tab up up down");
     click("Start", cx);
-    assert_eq!(end(&awake, cx).as_deref(), Some("Until 23:15"));
+    assert_eq!(end(&awake, cx).as_deref(), Some("Until 01:01"));
+
+    // The field accepts only the times of a day.
+    cx.simulate_keystrokes("shift-tab 2 9 7 5");
+    click("Start", cx);
+    assert_eq!(end(&awake, cx).as_deref(), Some("Until 09:05"));
 
     let button = control("Until: later", cx).unwrap().center();
     cx.simulate_click(button, Modifiers::shift());
     click("Start", cx);
-    assert_eq!(end(&awake, cx).as_deref(), Some("Until 00:15"));
+    assert_eq!(end(&awake, cx).as_deref(), Some("Until 10:05"));
 }
 
 #[gpui_kit::test]
@@ -356,6 +361,22 @@ fn the_switches_change_the_session_and_the_settings(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_click_anywhere_on_the_line_changes_a_switch(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open_panel(cx);
+    let switch = control("Keep the displays on", cx).unwrap();
+    let text = gpui_kit::point(px(24.), switch.center().y);
+    let space = gpui_kit::point(switch.left() - px(20.), switch.center().y);
+    for (position, screen) in [
+        (text, Screen::StaysOn),
+        (space, Screen::MayTurnOff),
+        (switch.center(), Screen::StaysOn),
+    ] {
+        cx.simulate_click(position, Modifiers::default());
+        assert_eq!(settings(cx).screen, screen, "{position:?}");
+    }
+}
+
+#[gpui_kit::test]
 fn the_tab_key_reaches_every_control(cx: &mut TestAppContext) {
     let (_, awake, _, cx) = open_panel(cx);
     cx.simulate_keystrokes("tab");
@@ -378,9 +399,9 @@ fn the_tab_key_reaches_every_control(cx: &mut TestAppContext) {
         count += 1;
         assert!(count < 100, "the focus never returns to the first control");
     }
-    // Six lengths, the time with "Start", three commands, two other ends, two
+    // Six lengths, the hour, the minute, "Start", three commands, two other ends, two
     // switches, and three commands at the lower edge.
-    assert_eq!(count, 6 + 3 + 3 + 2 + 2 + 3);
+    assert_eq!(count, 6 + 2 + 1 + 3 + 2 + 2 + 3);
 }
 
 #[gpui_kit::test]
@@ -625,6 +646,24 @@ fn the_editor_offers_every_condition(cx: &mut TestAppContext) {
         add(&days),
         "Monday, Tuesday, Wednesday, Thursday, and Sunday, 09:15 to 17:45"
     );
+}
+
+#[gpui_kit::test]
+fn the_arrow_keys_select_the_options(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
+    click("Add rule", cx);
+    let is_selected = |name: &str, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.find_by_label(name).checked()
+        })
+    };
+    // The pages are before the conditions in the order of the focus.
+    cx.simulate_keystrokes("tab tab right");
+    assert_eq!(is_selected("A command runs", cx), Some(true));
+    // The text field of the command does not take the focus.
+    cx.simulate_keystrokes("right");
+    assert_eq!(is_selected("Days and times", cx), Some(true));
 }
 
 #[gpui_kit::test]

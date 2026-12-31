@@ -26,7 +26,7 @@ use crate::{
     ui::{
         components::{
             ROW_HEIGHT, app_icon, button, control_text, group_apps, icon, note, row, row_text,
-            section_title, surface, switch, time_stepper, tooltip,
+            section_title, surface, switch, time_field, tooltip,
         },
         preferences::{self, Tab},
     },
@@ -105,19 +105,11 @@ impl Panel {
 
     /// The session that ends at a time of the day.
     pub(super) fn clock(&self, cx: &Context<Self>) -> Div {
-        let panel = cx.weak_entity();
-        let until = self.until;
+        let until = self.until.read(cx).time();
         let now = &self.awake.read(cx).observation().now;
         let wait = next_time(now, until).map(|end| {
             let wait = duration(end.duration_since(now.timestamp()));
             note(format!("in {wait}"), cx).font_features(tabular_digits())
-        });
-        let stepper = time_stepper("Until", until, cx, move |time, _, cx| {
-            // The panel exists while the user clicks on it.
-            let _ = panel.update(cx, |this, cx| {
-                this.until = time;
-                cx.notify();
-            });
         });
         let awake = self.awake.clone();
         let start = button("start-until", "Start")
@@ -131,7 +123,7 @@ impl Panel {
             .gap_2()
             .child(section_title("Until"))
             .child(div().flex_1().children(wait))
-            .child(stepper)
+            .child(time_field("Until", &self.until))
             .child(start)
     }
 
@@ -298,7 +290,6 @@ impl Panel {
             .child(switch(
                 "Keep the displays on",
                 screen == Screen::StaysOn,
-                cx,
                 move |is_on, _, cx| {
                     let screen = if is_on {
                         Screen::StaysOn
@@ -311,7 +302,6 @@ impl Panel {
             .child(switch(
                 "Sleep when the session ends",
                 afterwards == Afterwards::Sleep,
-                cx,
                 move |is_on, _, cx| {
                     let afterwards = if is_on {
                         Afterwards::Sleep

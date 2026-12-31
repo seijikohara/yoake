@@ -268,10 +268,10 @@ impl Output<'_> {
         }
 
         for (name, clicks) in [
-            ("other-new-rule", vec![(486., 73.)]),
-            ("other-schedule", vec![(486., 73.), (440., 159.)]),
-            ("other-command", vec![(486., 73.), (270., 159.)]),
-            ("other-busy", vec![(486., 73.), (440., 195.)]),
+            ("other-new-rule", vec![(486., 76.)]),
+            ("other-schedule", vec![(486., 76.), (440., 151.)]),
+            ("other-command", vec![(486., 76.), (270., 151.)]),
+            ("other-busy", vec![(486., 76.), (440., 179.)]),
         ] {
             let scene = clicks
                 .into_iter()

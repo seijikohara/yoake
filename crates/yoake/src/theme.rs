@@ -228,6 +228,7 @@ pub(crate) mod tests {
                         MIN_CONTROL_CONTRAST,
                     ),
                     (theme.switch_thumb, theme.switch, MIN_CONTROL_CONTRAST),
+                    (theme.switch_thumb, theme.primary, MIN_CONTROL_CONTRAST),
                 ] {
                     let contrast = contrast(color, background);
                     assert!(

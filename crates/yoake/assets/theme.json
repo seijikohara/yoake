@@ -90,7 +90,7 @@
         "secondary.foreground": "#EEEFF8",
         "selection.background": "#F1907240",
         "switch.background": "#7A7FA0",
-        "switch.thumb.background": "#FFFFFF",
+        "switch.thumb.background": "#1A1D30",
         "tab.background": "#1A1D3000",
         "tab.foreground": "#A6AAC6",
         "tab.active.background": "#1A1D30",

@@ -29,10 +29,6 @@ actions!(
         CloseWindow,
         /// Moves the window to the Dock.
         Minimize,
-        /// Moves the keyboard focus to the next control.
-        FocusNextControl,
-        /// Moves the keyboard focus to the previous control.
-        FocusPreviousControl,
     ]
 );
 
@@ -53,8 +49,6 @@ pub fn init(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseWindow, window),
         KeyBinding::new("escape", CloseWindow, window),
         KeyBinding::new("cmd-m", Minimize, window),
-        KeyBinding::new("tab", FocusNextControl, window),
-        KeyBinding::new("shift-tab", FocusPreviousControl, window),
     ]);
     cx.set_menus(menus());
 }

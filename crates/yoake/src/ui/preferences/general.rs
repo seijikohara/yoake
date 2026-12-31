@@ -11,14 +11,15 @@ use crate::{
     actions::OpenWebsite,
     login_item, menu_bar,
     settings::{SESSION_LENGTHS, Settings, change},
-    ui::components::{
-        BUILD, VERSION, button, note, radio_group, surface, switch_control, tooltip, track,
-    },
+    ui::components::{BUILD, VERSION, button, choice, note, surface, switch_line, tooltip},
 };
 
 /// The name of the setting that starts the app at login.
 pub(in crate::ui) const LOGIN_ITEM_NAME: &str = "Start at login";
 const SHORTCUT_NAME: &str = "Shortcut to start or stop";
+
+/// The number of session lengths in a line.
+const LENGTH_COLUMNS: u16 = 3;
 
 /// Creates a line with a switch. A click on the text also changes the switch.
 pub(super) fn switch_setting(
@@ -28,9 +29,8 @@ pub(super) fn switch_setting(
     cx: &App,
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::Stateful<Div> {
-    switch_control(label, label, is_on, cx, on_change)
-        // With the border of the focus ring, the distance is 12.
-        .px(px(11.))
+    let (line, switch) = switch_line(label, label, is_on, on_change);
+    line.px_3()
         .py_2()
         .child(
             div()
@@ -39,7 +39,7 @@ pub(super) fn switch_setting(
                 .child(label)
                 .children(explanation.map(|(text, color)| note(text, cx).text_color(color))),
         )
-        .child(track(is_on, cx))
+        .child(switch)
 }
 
 impl Preferences {
@@ -49,17 +49,12 @@ impl Preferences {
             Some(build) => format!("Yoake {VERSION} ({build})"),
             None => format!("Yoake {VERSION}"),
         };
-        let selected = SESSION_LENGTHS
-            .into_iter()
-            .find(|(minutes, _)| *minutes == settings.quick_minutes)
-            .unwrap_or((settings.quick_minutes, ""));
-        let lengths = radio_group(
+        let lengths = choice(
             "Length of the session",
             &SESSION_LENGTHS,
-            selected,
-            |(_, label)| label,
-            cx,
-            |(minutes, _), _, cx| change(cx, |settings| settings.quick_minutes = minutes),
+            settings.quick_minutes,
+            LENGTH_COLUMNS,
+            |minutes, _, cx| change(cx, |settings| settings.quick_minutes = minutes),
         );
         div()
             .flex()
@@ -88,16 +83,12 @@ impl Preferences {
                         cx,
                         self.shortcut_field(settings, cx),
                     ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .px_3()
-                            .py_2()
-                            .child("Length of the session")
-                            .child(div().flex().child(lengths)),
-                    ),
+                    .child(setting(
+                        "Length of the session",
+                        Some("The shortcut starts it.".into()),
+                        cx,
+                        lengths,
+                    )),
             )
             .child(
                 div()
