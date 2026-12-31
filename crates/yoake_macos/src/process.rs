@@ -73,7 +73,7 @@ impl ProcessList {
             return;
         }
         match kernel_processes() {
-            Some(all) => self.sudo_commands = sudo_commands(&numbers, &all),
+            Some(all) => self.sudo_commands = sudo_commands(&numbers, &all, &self.sudo_commands),
             None => log::warn!("Cannot list the processes of other users"),
         }
         let mut known: HashMap<_, _> = mem::take(&mut self.processes)
@@ -210,15 +210,24 @@ fn parse_kernel_process(entry: &[u8; kinfo_proc::SIZE]) -> Option<KernelProcess>
 /// `sudo` runs until its command ends, so its identifier shows the end. macOS
 /// hides its arguments. The name of the command comes from the process that
 /// `sudo` starts, possibly through a second process with its own name.
-fn sudo_commands(own_numbers: &[i32], all: &[KernelProcess]) -> Vec<Process> {
+///
+/// `known` is the last result. If the shell ends first, `sudo` gets another parent
+/// and loses its terminal. `sudo` can also replace itself with the command. A known
+/// process therefore stays in the result until it ends.
+fn sudo_commands(own_numbers: &[i32], all: &[KernelProcess], known: &[Process]) -> Vec<Process> {
     let child_of = |parent: &&KernelProcess| {
         all.iter()
             .find(|process| process.parent == parent.id.number)
     };
     all.iter()
         .filter(|process| {
-            process.name == SUDO && process.is_in_terminal && own_numbers.contains(&process.parent)
+            let is_new = process.name == SUDO
+                && process.is_in_terminal
+                && own_numbers.contains(&process.parent);
+            is_new || known.iter().any(|known| known.id == process.id)
         })
+        // A command with the rights of the user is in the list of the user already.
+        .filter(|process| !own_numbers.contains(&process.id.number))
         .map(|sudo| {
             let command = iter::successors(Some(sudo), child_of)
                 .take(all.len())
@@ -227,10 +236,10 @@ fn sudo_commands(own_numbers: &[i32], all: &[KernelProcess]) -> Vec<Process> {
             Process {
                 id: sudo.id,
                 parent: sudo.parent,
-                name: sudo.name.clone(),
+                name: SUDO.to_owned(),
                 arguments: iter::once(SUDO.to_owned()).chain(command).collect(),
                 folder: None,
-                is_in_terminal: true,
+                is_in_terminal: sudo.is_in_terminal,
             }
         })
         .collect()
@@ -595,10 +604,11 @@ mod tests {
         assert!(has_ended);
     }
 
-    #[test]
-    fn finds_the_commands_that_the_user_started_with_sudo() {
-        const SHELL: i32 = 10;
-        let process = |number, parent, name: &str, is_in_terminal| KernelProcess {
+    /// The number of a shell in the tests of commands with `sudo`.
+    const SHELL: i32 = 10;
+
+    fn process(number: i32, parent: i32, name: &str, is_in_terminal: bool) -> KernelProcess {
+        KernelProcess {
             id: ProcessId {
                 number,
                 started_at: i64::from(number),
@@ -606,7 +616,11 @@ mod tests {
             parent,
             name: name.to_owned(),
             is_in_terminal,
-        };
+        }
+    }
+
+    #[test]
+    fn finds_the_commands_that_the_user_started_with_sudo() {
         let all = [
             process(SHELL, 1, "zsh", true),
             process(20, SHELL, "sudo", true),
@@ -624,7 +638,7 @@ mod tests {
             process(51, SHELL, "sudo", false),
             process(52, SHELL, "ping", true),
         ];
-        let commands = sudo_commands(&[SHELL], &all);
+        let commands = sudo_commands(&[SHELL], &all, &[]);
         let titles: Vec<_> = commands
             .iter()
             .map(|command| (command.id.number, command.title()))
@@ -639,6 +653,47 @@ mod tests {
         );
         assert_eq!(commands[0].id, all[1].id);
         assert_eq!(commands[0].parent, SHELL);
+    }
+
+    #[test]
+    fn a_known_command_with_sudo_stays_in_the_list_until_its_end() {
+        let before = [
+            process(SHELL, 1, "zsh", true),
+            process(20, SHELL, "sudo", true),
+            process(21, 20, "make", true),
+        ];
+        let known = sudo_commands(&[SHELL], &before, &[]);
+        assert_eq!(known.len(), 1);
+        // The shell ended, so `sudo` has another parent and no terminal.
+        let after = [
+            process(20, 1, "sudo", false),
+            process(21, 20, "make", false),
+        ];
+        let still_known = sudo_commands(&[], &after, &known);
+        assert_eq!(still_known.len(), 1);
+        assert_eq!(still_known[0].id, known[0].id);
+        assert_eq!(still_known[0].title(), "sudo make");
+        assert_eq!(sudo_commands(&[], &after, &still_known), still_known);
+        // Without an earlier list, nobody knows who started the command.
+        assert_eq!(sudo_commands(&[], &after, &[]), []);
+
+        // Another process uses the number again.
+        let mut other = after.clone();
+        other[0].id.started_at += 1;
+        assert_eq!(sudo_commands(&[], &other, &known), []);
+        assert_eq!(sudo_commands(&[], &[], &known), []);
+    }
+
+    #[test]
+    fn a_known_sudo_can_replace_itself_with_the_command() {
+        let before = [process(20, SHELL, "sudo", true)];
+        let known = sudo_commands(&[SHELL], &before, &[]);
+        let after = [process(20, SHELL, "make", true)];
+        let commands = sudo_commands(&[SHELL], &after, &known);
+        assert_eq!(commands[0].id, known[0].id);
+        assert_eq!(commands[0].title(), "sudo make");
+        // The command has the rights of the user, so the other list contains it.
+        assert_eq!(sudo_commands(&[SHELL, 20], &after, &known), []);
     }
 
     #[test]
