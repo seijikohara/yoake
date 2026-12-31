@@ -143,7 +143,8 @@ The list of apps contains the running apps with an icon in the Dock.
 The other apps follow below **Not in the Dock**, for example an app that is only in the menu bar. The background programs of macOS are not in the list.
 The session continues if the app hides its icon later, until the app quits.
 
-**This Mac has little work** ends the session after 10 minutes in which every value in the table stays below its limit:
+**This Mac has little work** ends the session after 10 minutes in which every value in the table stays below its limit.
+Each value is the average of the last minute, so a short peak can stay below the limit:
 
 | Value | Limit | Reason for the limit |
 | --- | --- | --- |

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Afterwards, App, BatteryGuard, Condition, Load, Objection, Power, Process, ProcessId, Rule,
-    RuleRecord, RunningApp, Screen, Session, Unfinished, Until,
+    RuleRecord, RunningApp, Screen, Session, Unfinished, Until, load::RecentLoads,
 };
 
 /// The state of the Mac at one point in time.
@@ -75,6 +75,8 @@ pub struct Keeper {
     /// Whether [`Event::HeldBack`] reported that the guard objects.
     is_objection_reported: bool,
     quiet_time: QuietTime,
+    /// The loads since the start of the session.
+    recent_loads: RecentLoads,
     /// How long the load has been below the limit of each rule with
     /// [`Condition::Busy`].
     quiet_times_of_rules: HashMap<u32, QuietTime>,
@@ -110,13 +112,18 @@ struct QuietTime {
 }
 
 impl QuietTime {
+    /// Returns the time since the last observation, but not the time before `start`.
+    /// The time is negative after a change of the clock.
+    fn interval(&self, now: Timestamp, start: Timestamp) -> Option<SignedDuration> {
+        self.observed_at
+            .map(|observed_at| now.duration_since(observed_at.max(start)))
+    }
+
     /// Adds the time since the last observation, but not the time before `start`.
     /// `is_quiet` is `None` if the load is unknown.
     fn observe(&mut self, now: Timestamp, is_quiet: Option<bool>, start: Timestamp) {
-        let interval = self
-            .observed_at
-            .replace(now)
-            .map(|observed_at| now.duration_since(observed_at.max(start)));
+        let interval = self.interval(now, start);
+        self.observed_at = Some(now);
         match is_quiet {
             Some(false) => self.total = SignedDuration::ZERO,
             // A person opened the Mac after its sleep, and needs it now.
@@ -124,7 +131,6 @@ impl QuietTime {
                 self.total = SignedDuration::ZERO;
             }
             Some(true) => {
-                // The interval is negative after a change of the clock.
                 self.total += interval.unwrap_or_default().max(SignedDuration::ZERO);
             }
             None => {}
@@ -213,6 +219,7 @@ impl Keeper {
         let replaced = self.end_session(session.started_at, EndReason::Replaced);
         self.ignored_objections = self.objections();
         self.quiet_time.total = SignedDuration::ZERO;
+        self.recent_loads.clear();
         self.state.session = Some(session);
         self.update_demand();
         replaced
@@ -368,7 +375,16 @@ impl Keeper {
             self.quiet_time.observe(now, None, now);
             return None;
         };
-        let is_quiet = observation.load.map(|load| load.is_quiet());
+        let interval = self.quiet_time.interval(now, session.started_at);
+        let is_quiet = observation.load.map(|load| {
+            match interval {
+                Some(interval) if interval > LONGEST_INTERVAL => self.recent_loads.clear(),
+                Some(interval) if interval.is_positive() => self.recent_loads.add(interval, load),
+                // The load covers the time before the session.
+                _ => {}
+            }
+            self.recent_loads.average().unwrap_or(load).is_quiet()
+        });
         self.quiet_time.observe(now, is_quiet, session.started_at);
         let is_complete = match &session.until {
             Until::Stopped => false,
@@ -792,23 +808,56 @@ mod tests {
         let mut mac = Mac::new(Vec::new());
         mac.observe();
         mac.start(Until::Quiet { minutes: 2 });
-        assert_eq!(mac.seconds_to_end(0.05, 115), None);
-        assert_eq!(mac.seconds_to_end(0.1, 5), None);
-        assert_eq!(mac.seconds_to_end(0.05, 200), Some(120));
+        assert_eq!(mac.seconds_to_end(0.05, 60), None);
+        assert_eq!(mac.seconds_to_end(0.2, 60), None);
+        // The average of one minute is low again after 40 seconds.
+        assert_eq!(mac.seconds_to_end(0., 200), Some(35 + 120));
+    }
+
+    /// Observes the Mac every 10 seconds with this network traffic. Returns the
+    /// seconds until the first event.
+    fn seconds_with_traffic(mac: &mut Mac, network: f64, limit: i64) -> Option<i64> {
+        const INTERVAL: i64 = 10;
+        mac.observation.load = Some(Load {
+            network,
+            ..Load::default()
+        });
+        (1..=limit / INTERVAL)
+            .find(|_| !mac.after(INTERVAL).is_empty())
+            .map(|count| count * INTERVAL)
+    }
+
+    #[test]
+    fn a_short_peak_does_not_continue_a_quiet_session() {
+        let mut mac = Mac::new(Vec::new());
+        mac.observe();
+        mac.start(Until::Quiet { minutes: 10 });
+        assert_eq!(seconds_with_traffic(&mut mac, 0., 300), None);
+        // A program looks for changes on a server.
+        assert_eq!(seconds_with_traffic(&mut mac, 411_000., 10), None);
+        assert_eq!(seconds_with_traffic(&mut mac, 0., 600), Some(290));
     }
 
     #[test]
     fn a_download_continues_a_quiet_session() {
         let mut mac = Mac::new(Vec::new());
         mac.observe();
-        mac.start(Until::Quiet { minutes: 2 });
-        assert_eq!(mac.seconds_to_end(0., 115), None);
-        mac.observation.load = Some(Load {
-            network: 1e6,
-            ..Load::default()
-        });
-        assert_eq!(mac.after(5), []);
-        assert_eq!(mac.seconds_to_end(0., 200), Some(120));
+        mac.start(Until::Quiet { minutes: 10 });
+        assert_eq!(seconds_with_traffic(&mut mac, 0., 540), None);
+        // The traffic has twice the limit for one minute.
+        assert_eq!(seconds_with_traffic(&mut mac, 200_000., 60), None);
+        // The average of one minute is below the limit after more than 30 seconds.
+        assert_eq!(seconds_with_traffic(&mut mac, 0., 900), Some(30 + 600));
+    }
+
+    #[test]
+    fn work_before_the_session_does_not_count() {
+        let mut mac = Mac::new(Vec::new());
+        assert_eq!(mac.seconds_to_end(1., 600), None);
+        mac.start(Until::Quiet { minutes: 1 });
+        // The first load covers the time before the start.
+        assert_eq!(mac.observe(), []);
+        assert_eq!(mac.seconds_to_end(0., 100), Some(60));
     }
 
     #[test]

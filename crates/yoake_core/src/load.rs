@@ -1,5 +1,9 @@
 //! The work of the Mac at one point in time.
 
+use std::collections::VecDeque;
+
+use jiff::SignedDuration;
+
 /// The number of busy cores below which the Mac has little work. A program with one
 /// busy thread uses one core. The margin covers short waits of the program.
 const QUIET_CORES: f32 = 0.8;
@@ -12,6 +16,10 @@ const QUIET_NETWORK: f64 = 100_000.;
 /// The traffic of a disk below which the Mac has little work, in bytes per second.
 /// Logs and caches need less. A copy to a slow memory stick needs more.
 const QUIET_DISK: f64 = 2_000_000.;
+/// The time whose average decides about little work. The app measures the load every
+/// 10 seconds, so the average covers 6 measurements. One short peak, for example a
+/// synchronization, is then not work.
+const AVERAGE_TIME: SignedDuration = SignedDuration::from_mins(1);
 
 /// The work of the Mac between two observations.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -45,6 +53,56 @@ impl Load {
             QUIET_NETWORK / 1e3,
             QUIET_DISK / 1e6
         )
+    }
+}
+
+/// The loads of the last minute.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct RecentLoads {
+    /// The length and the result of each measurement, the oldest first.
+    measurements: VecDeque<(SignedDuration, Load)>,
+}
+
+impl RecentLoads {
+    /// Adds a measurement, and removes the ones before [`AVERAGE_TIME`].
+    pub(crate) fn add(&mut self, length: SignedDuration, load: Load) {
+        self.measurements.push_back((length, load));
+        let mut total: SignedDuration = self.measurements.iter().map(|(length, _)| *length).sum();
+        while let Some((oldest, _)) = self.measurements.front()
+            && total - *oldest >= AVERAGE_TIME
+        {
+            total -= *oldest;
+            self.measurements.pop_front();
+        }
+    }
+
+    /// Removes all measurements.
+    pub(crate) fn clear(&mut self) {
+        self.measurements.clear();
+    }
+
+    /// Returns the average load, also before the measurements cover
+    /// [`AVERAGE_TIME`]. Without a measurement, the result is `None`.
+    pub(crate) fn average(&self) -> Option<Load> {
+        let total: f64 = self
+            .measurements
+            .iter()
+            .map(|(length, _)| length.as_secs_f64())
+            .sum();
+        let average = |value: fn(&Load) -> f64| {
+            let sum: f64 = self
+                .measurements
+                .iter()
+                .map(|(length, load)| length.as_secs_f64() * value(load))
+                .sum();
+            sum / total
+        };
+        (total > 0.).then(|| Load {
+            processors: average(|load| load.processors.into()) as f32,
+            cores: average(|load| load.cores.into()) as f32,
+            network: average(|load| load.network),
+            disk: average(|load| load.disk),
+        })
     }
 }
 
@@ -95,6 +153,33 @@ mod tests {
         };
         assert!(!download.is_quiet());
         assert!(!copy.is_quiet());
+    }
+
+    #[test]
+    fn the_average_covers_the_last_minute() {
+        let load = |value: f32| Load {
+            processors: value,
+            cores: value * 8.,
+            network: f64::from(value) * 1e6,
+            disk: f64::from(value) * 1e7,
+        };
+        let mut loads = RecentLoads::default();
+        assert_eq!(loads.average(), None);
+        let seconds = SignedDuration::from_secs;
+        loads.add(seconds(10), load(1.));
+        assert_eq!(loads.average(), Some(load(1.)));
+        // A longer measurement has a larger effect.
+        loads.add(seconds(30), load(0.));
+        assert_eq!(loads.average(), Some(load(0.25)));
+        loads.add(seconds(20), load(0.5));
+        loads.add(seconds(10), load(0.5));
+        assert_eq!(
+            loads.average(),
+            Some(load(0.25)),
+            "the first one is too old"
+        );
+        loads.clear();
+        assert_eq!(loads.average(), None);
     }
 
     #[test]
