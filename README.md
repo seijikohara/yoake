@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" alt="" width="112">
+<img src="docs/images/icon.png" alt="Icon of Yoake" width="112">
 
 # Yoake
 
@@ -56,7 +56,7 @@ The name means "dawn" in Japanese. The sun in the panel rises during a session w
 | --- | --- |
 | Update the app | `brew upgrade --cask yoake` |
 | Remove the app | `brew uninstall --cask yoake` |
-| Remove the app and your settings | `brew uninstall --zap --cask yoake` |
+| Remove the app, your settings, and your history | `brew uninstall --zap --cask yoake` |
 | Install the nightly build | `brew install --cask seijikohara/tap/yoake@nightly` |
 | Update the nightly build | `brew upgrade --cask yoake@nightly` |
 
