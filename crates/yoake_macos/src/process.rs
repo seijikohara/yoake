@@ -3,6 +3,7 @@
 use std::{
     collections::HashMap,
     ffi::{CStr, OsStr, c_char, c_int, c_void},
+    iter,
     mem::{self, MaybeUninit},
     os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
@@ -10,7 +11,7 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
-use yoake_core::{Process, ProcessId};
+use yoake_core::{Process, ProcessId, SUDO};
 
 /// `PROC_UID_ONLY` from `sys/proc_info.h`.
 const PROC_UID_ONLY: u32 = 4;
@@ -23,10 +24,12 @@ const MAX_PATH_BYTES: usize = 4 * libc::MAXPATHLEN as usize;
 const ARGUMENT_ALIGNMENT: usize = size_of::<u64>();
 /// Room for processes that start while the kernel copies the list.
 const LIST_HEADROOM: usize = 64;
+const MICROSECONDS_PER_SECOND: i64 = 1_000_000;
 /// The file extension of an app.
 const APP_EXTENSION: &str = ".app";
 
-/// Lists the processes that belong to the current user.
+/// Lists the processes that belong to the current user, and the commands that the
+/// user started with `sudo`.
 ///
 /// macOS does not notify an app about new processes, so the app calls this
 /// function every few seconds. The function must therefore be fast. It reads the
@@ -37,6 +40,7 @@ const APP_EXTENSION: &str = ".app";
 pub fn processes() -> Vec<Process> {
     static KNOWN: Mutex<ProcessList> = Mutex::new(ProcessList {
         processes: Vec::new(),
+        sudo_commands: Vec::new(),
         buffer: ArgumentBuffer(Vec::new()),
     });
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -44,7 +48,9 @@ pub fn processes() -> Vec<Process> {
     known
         .processes
         .iter()
-        .map(|(_, process)| process.clone())
+        .map(|(_, process)| process)
+        .chain(&known.sudo_commands)
+        .cloned()
         .collect()
 }
 
@@ -55,6 +61,7 @@ type KernelName = [c_char; libc::MAXCOMLEN];
 /// The result of the last call of [`processes`].
 struct ProcessList {
     processes: Vec<(KernelName, Process)>,
+    sudo_commands: Vec<Process>,
     buffer: ArgumentBuffer,
 }
 
@@ -64,6 +71,10 @@ impl ProcessList {
         if numbers.is_empty() {
             log::warn!("Cannot list the processes");
             return;
+        }
+        match kernel_processes() {
+            Some(all) => self.sudo_commands = sudo_commands(&numbers, &all),
+            None => log::warn!("Cannot list the processes of other users"),
         }
         let mut known: HashMap<_, _> = mem::take(&mut self.processes)
             .into_iter()
@@ -111,6 +122,120 @@ fn read_basic_info(process: i32) -> Option<libc::proc_bsdinfo> {
     unsafe { read_info(process, libc::PROC_PIDTBSDINFO) }
 }
 
+/// A process of any user in the process list of the kernel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KernelProcess {
+    id: ProcessId,
+    parent: i32,
+    /// The file name of the executable, with at most 16 bytes.
+    name: String,
+    is_in_terminal: bool,
+}
+
+/// Lists the running processes of all users.
+fn kernel_processes() -> Option<Vec<KernelProcess>> {
+    let mut name = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL];
+    let mut read = |buffer: *mut c_void, mut length: usize| {
+        // SAFETY: The caller passes a writable buffer of this length, or null for
+        // the length of the list.
+        let status = unsafe {
+            libc::sysctl(
+                name.as_mut_ptr(),
+                name.len() as u32,
+                buffer,
+                &raw mut length,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        (status == 0).then_some(length)
+    };
+    let length = read(ptr::null_mut(), 0)? + LIST_HEADROOM * kinfo_proc::SIZE;
+    let mut buffer = vec![0_u8; length];
+    let length = read(buffer.as_mut_ptr().cast(), buffer.len())?;
+    let (entries, _) = buffer.get(..length)?.as_chunks();
+    Some(entries.iter().filter_map(parse_kernel_process).collect())
+}
+
+/// The positions of the fields of `struct kinfo_proc` from `sys/sysctl.h` in
+/// bytes. The bindings lack the structure.
+mod kinfo_proc {
+    /// The size of the structure.
+    pub const SIZE: usize = 648;
+    /// `kp_proc.p_starttime.tv_sec`
+    pub const START_SECONDS: usize = 0;
+    /// `kp_proc.p_starttime.tv_usec`
+    pub const START_MICROSECONDS: usize = 8;
+    /// `kp_proc.p_stat`
+    pub const STATE: usize = 36;
+    /// `kp_proc.p_pid`
+    pub const NUMBER: usize = 40;
+    /// `kp_proc.p_comm`
+    pub const NAME: usize = 243;
+    /// The size of `kp_proc.p_comm`.
+    pub const NAME_SIZE: usize = 17;
+    /// `kp_eproc.e_ppid`
+    pub const PARENT: usize = 560;
+    /// `kp_eproc.e_tdev`
+    pub const TERMINAL: usize = 572;
+}
+
+/// Returns `None` if the process has ended.
+fn parse_kernel_process(entry: &[u8; kinfo_proc::SIZE]) -> Option<KernelProcess> {
+    let integer = |start: usize| {
+        let bytes = entry[start..].first_chunk()?;
+        Some(i32::from_ne_bytes(*bytes))
+    };
+    if u32::from(entry[kinfo_proc::STATE]) == libc::SZOMB {
+        return None;
+    }
+    let seconds = entry[kinfo_proc::START_SECONDS..].first_chunk()?;
+    let name = &entry[kinfo_proc::NAME..][..kinfo_proc::NAME_SIZE];
+    let name = CStr::from_bytes_until_nul(name).ok()?;
+    Some(KernelProcess {
+        id: ProcessId {
+            number: integer(kinfo_proc::NUMBER)?,
+            started_at: i64::from_ne_bytes(*seconds) * MICROSECONDS_PER_SECOND
+                + i64::from(integer(kinfo_proc::START_MICROSECONDS)?),
+        },
+        parent: integer(kinfo_proc::PARENT)?,
+        name: name.to_string_lossy().into_owned(),
+        is_in_terminal: integer(kinfo_proc::TERMINAL)?.cast_unsigned() != NO_DEVICE,
+    })
+}
+
+/// Finds the commands that processes of the user started with `sudo` in a
+/// terminal.
+///
+/// `sudo` runs until its command ends, so its identifier shows the end. macOS
+/// hides its arguments. The name of the command comes from the process that
+/// `sudo` starts, possibly through a second process with its own name.
+fn sudo_commands(own_numbers: &[i32], all: &[KernelProcess]) -> Vec<Process> {
+    let child_of = |parent: &&KernelProcess| {
+        all.iter()
+            .find(|process| process.parent == parent.id.number)
+    };
+    all.iter()
+        .filter(|process| {
+            process.name == SUDO && process.is_in_terminal && own_numbers.contains(&process.parent)
+        })
+        .map(|sudo| {
+            let command = iter::successors(Some(sudo), child_of)
+                .take(all.len())
+                .find(|process| process.name != SUDO)
+                .map(|process| process.name.clone());
+            Process {
+                id: sudo.id,
+                parent: sudo.parent,
+                name: sudo.name.clone(),
+                arguments: iter::once(SUDO.to_owned()).chain(command).collect(),
+                folder: None,
+                is_in_terminal: true,
+            }
+        })
+        .collect()
+}
+
 fn read_process(info: &libc::proc_bsdinfo, buffer: &mut ArgumentBuffer) -> Process {
     let id = id_of(info);
     Process {
@@ -128,11 +253,10 @@ fn is_in_terminal(info: &libc::proc_bsdinfo) -> bool {
 }
 
 fn id_of(info: &libc::proc_bsdinfo) -> ProcessId {
-    const MICROSECONDS_PER_SECOND: u64 = 1_000_000;
-    let started_at = info.pbi_start_tvsec * MICROSECONDS_PER_SECOND + info.pbi_start_tvusec;
     ProcessId {
         number: info.pbi_pid as i32,
-        started_at: started_at as i64,
+        started_at: info.pbi_start_tvsec as i64 * MICROSECONDS_PER_SECOND
+            + info.pbi_start_tvusec as i64,
     }
 }
 
@@ -438,6 +562,82 @@ mod tests {
         assert!(processes().iter().all(|process| process.id.number != 1));
         assert_eq!(executable_name(1).as_deref(), Some("launchd"));
         assert_eq!(display_name(1).as_deref(), Some("launchd"));
+    }
+
+    #[test]
+    fn the_kernel_lists_the_processes_of_all_users() {
+        let mut command = RunningCommand(Command::new("/bin/sleep").arg("20").spawn().unwrap());
+        let find_in_kernel = |number: u32| {
+            kernel_processes()
+                .unwrap()
+                .into_iter()
+                .find(|process| process.id.number == number as i32)
+        };
+        for (number, name) in [(id(), None), (command.0.id(), Some("sleep"))] {
+            let process = find(number).unwrap();
+            let in_kernel = find_in_kernel(number).unwrap();
+            assert_eq!(in_kernel.id, process.id);
+            assert_eq!(in_kernel.parent, process.parent);
+            assert_eq!(in_kernel.is_in_terminal, process.is_in_terminal);
+            assert!(name.is_none_or(|name| in_kernel.name == name));
+        }
+        let first = find_in_kernel(1).unwrap();
+        assert_eq!((first.name.as_str(), first.parent), ("launchd", 0));
+        assert!(!first.is_in_terminal);
+
+        command.0.kill().unwrap();
+        // The process stays in the kernel until `wait` collects its result.
+        let has_ended = (0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            find_in_kernel(command.0.id()).is_none()
+        });
+        assert!(has_ended);
+    }
+
+    #[test]
+    fn finds_the_commands_that_the_user_started_with_sudo() {
+        const SHELL: i32 = 10;
+        let process = |number, parent, name: &str, is_in_terminal| KernelProcess {
+            id: ProcessId {
+                number,
+                started_at: i64::from(number),
+            },
+            parent,
+            name: name.to_owned(),
+            is_in_terminal,
+        };
+        let all = [
+            process(SHELL, 1, "zsh", true),
+            process(20, SHELL, "sudo", true),
+            process(21, 20, "make", true),
+            process(22, 21, "cc", true),
+            // With its own terminal for the command, `sudo` has a second process.
+            process(30, SHELL, "sudo", true),
+            process(31, 30, "sudo", true),
+            process(32, 31, "softwareupdate", true),
+            // The user enters the password.
+            process(40, SHELL, "sudo", true),
+            // Another user, no terminal, and another command with administrator
+            // rights.
+            process(50, 11, "sudo", true),
+            process(51, SHELL, "sudo", false),
+            process(52, SHELL, "ping", true),
+        ];
+        let commands = sudo_commands(&[SHELL], &all);
+        let titles: Vec<_> = commands
+            .iter()
+            .map(|command| (command.id.number, command.title()))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                (20, "sudo make".to_owned()),
+                (30, "sudo softwareupdate".to_owned()),
+                (40, "sudo".to_owned()),
+            ]
+        );
+        assert_eq!(commands[0].id, all[1].id);
+        assert_eq!(commands[0].parent, SHELL);
     }
 
     #[test]

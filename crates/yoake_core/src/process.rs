@@ -28,7 +28,8 @@ pub struct Process {
     /// The file name of the executable.
     pub name: String,
     /// The arguments, starting with the name of the program as the user entered
-    /// it. The list is empty if macOS does not allow to read it.
+    /// it. The list is empty if macOS does not allow to read it. For [`SUDO`], the
+    /// second argument is only the name of the command.
     pub arguments: Vec<String>,
     /// The current folder.
     pub folder: Option<PathBuf>,
@@ -236,6 +237,9 @@ const ENDLESS_PROGRAMS: &[&str] = &[
     "cat",
     "tee",
 ];
+/// The program that runs a command with administrator rights. macOS hides the
+/// arguments of the command from other users.
+pub const SUDO: &str = "sudo";
 /// The start of the name of a service that some shells start for their prompt.
 const PROMPT_SERVICE: &str = "gitstatusd";
 
@@ -363,6 +367,10 @@ impl Process {
 
     /// Returns whether the process probably ends without an action of the user.
     fn ends_on_its_own(&self) -> bool {
+        if self.name == SUDO {
+            let command = self.arguments.get(1).map(|name| program_name(name));
+            return command.is_some_and(|command| ends_with_sudo(&command));
+        }
         let is_prompt = self.interpreter().is_some_and(|interpreter| {
             matches!(interpreter.input(&self.arguments), Input::Terminal)
         });
@@ -377,6 +385,14 @@ impl Process {
         let first = self.arguments.first().unwrap_or(&self.name);
         Interpreter::named(&program_name(first))
     }
+}
+
+/// Returns whether a command with hidden arguments probably ends without an
+/// action of the user.
+fn ends_with_sudo(command: &str) -> bool {
+    let is_shell = Interpreter::named(command).is_some_and(|interpreter| interpreter.is_shell);
+    // A shell and `ssh` can run a script or wait for the user.
+    !is_shell && command != "ssh" && !ENDLESS_PROGRAMS.contains(&command)
 }
 
 /// Finds the commands that a user probably waits for.
@@ -842,6 +858,32 @@ mod tests {
             "/x/gitstatusd-darwin-arm64 -G v1",
         ] {
             assert!(!is_suggested(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn suggests_a_command_with_sudo_after_its_start() {
+        for (arguments, expected) in [
+            (&["sudo", "make"] as &[_], Some("sudo make")),
+            // The name of an installer such as npm is not visible.
+            (&["sudo", "node"], Some("sudo node")),
+            (&["sudo", "AKIAIOSFODNN7EXAM"], Some("sudo")),
+            // The user still enters the password.
+            (&["sudo"], None),
+            (&["sudo", "zsh"], None),
+            (&["sudo", "vim"], None),
+            (&["sudo", "ssh"], None),
+        ] {
+            let command = Process {
+                name: "sudo".to_owned(),
+                ..process(101, SHELL, arguments)
+            };
+            let processes = [process(SHELL, 1, &["-zsh"]), command];
+            let titles: Vec<_> = suggestions(&processes)
+                .into_iter()
+                .map(Process::title)
+                .collect();
+            assert_eq!(titles, Vec::from_iter(expected), "{arguments:?}");
         }
     }
 

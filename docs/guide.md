@@ -123,8 +123,12 @@ Click the command, and the session continues until the command ends. The result 
 The list does not contain these programs:
 
 - Programs that run until you quit them, such as editors, pagers, `tmux`, and `top`
-- Commands that you started with `sudo` or with another account
+- Commands that another account started
+- A shell, a script that a shell runs, and `ssh`, if you started them with `sudo`
 - A connection with `ssh`, unless you passed a command to it
+
+A command with `sudo` appears after you enter the password, for example as **sudo make**.
+The line has no arguments and no folder, because macOS hides them from your account.
 
 Yoake checks every 3 seconds whether the command still runs.
 
@@ -354,7 +358,7 @@ open -g "yoake://start?pid=$$&then=sleep"
 | The Mac sleeps during a session | You closed the lid, you selected **Sleep** in the Apple menu, or the battery is empty. Yoake prevents only the sleep after a time without input. |
 | The displays turn off during a session | Turn on **Keep the displays on** in the panel. A rule has its own switch. |
 | The Mac does not sleep after a session | Another program keeps it awake. [Read the list](#find-out-what-keeps-the-mac-awake) in the panel. |
-| A command is not in the panel | The command runs with `sudo`, outside a terminal, or it is an [endless program](#wait-for-a-command). Select **This Mac has little work** instead. |
+| A command is not in the panel | The command runs outside a terminal, or it is one of the [programs without a line](#wait-for-a-command). Select **This Mac has little work** instead. |
 | **This Mac has little work** ends the session too early | The work needs less than 10% of all processors. Select the command, the app, or a time instead. |
 | A rule does not work | Open the panel. If it shows **Rules wait**, a [limit of the battery](#protect-the-battery) applies. If it shows **This Mac can still sleep**, click **Try again**. Otherwise, compare the name of the command, and make sure that you did not stop the rule. |
 | The icon is not in the menu bar | The menu bar has too little space. Close another app, or open Yoake again to see the panel or the settings. |
