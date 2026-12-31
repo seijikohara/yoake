@@ -147,7 +147,7 @@ The session continues if the app hides its icon later, until the app quits.
 
 | Value | Limit | Reason for the limit |
 | --- | --- | --- |
-| Busy processor cores | 0.8 cores, as the sum of all cores | A program with one busy thread uses one core |
+| Busy processor cores | 0.8 cores, as the sum of all cores. With fewer than 8 cores, 10% of the cores, for example 0.6 of 6 cores | A program with one busy thread uses one core |
 | Network traffic | 100 kB/s in the busiest interface | A download with 1 Mbit/s needs 125 kB/s |
 | Disk traffic | 2 MB/s on the busiest disk | A copy to a slow memory stick needs more |
 
