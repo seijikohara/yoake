@@ -326,13 +326,14 @@ pub(crate) fn display_name(process: i32) -> Option<String> {
         .or_else(|| executable_name(process))
 }
 
-fn outer_app(executable: &Path) -> Option<&Path> {
+/// Returns the outermost app around a file.
+pub(crate) fn outer_app(file: &Path) -> Option<&Path> {
     let is_app = |path: &&Path| {
         path.file_name()
             .is_some_and(|name| name.as_bytes().ends_with(APP_EXTENSION.as_bytes()))
     };
-    // The first ancestor is the executable itself.
-    executable.ancestors().skip(1).filter(is_app).last()
+    // The first ancestor is the file itself.
+    file.ancestors().skip(1).filter(is_app).last()
 }
 
 fn file_name(path: &Path) -> Option<String> {

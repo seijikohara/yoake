@@ -8,6 +8,7 @@ use gpui::{
     px, relative, svg,
 };
 use jiff::{ToSpan as _, civil::Time};
+use yoake_core::Place;
 
 use crate::{
     actions::{CloseWindow, FocusNextControl, FocusPreviousControl, Minimize, WINDOW_CONTEXT},
@@ -483,6 +484,26 @@ impl Render for Tooltip {
             .text_size(NOTE_SIZE)
             .child(self.0.clone())
     }
+}
+
+/// Adds a heading before the first app without an icon in the Dock. The apps in the
+/// Dock must be the first. `inset` is the space on the left of the heading.
+pub fn group_apps(
+    rows: impl IntoIterator<Item = (Place, AnyElement)>,
+    inset: Pixels,
+    theme: &Theme,
+) -> Vec<AnyElement> {
+    let mut has_heading = false;
+    let mut elements = Vec::new();
+    for (place, row) in rows {
+        if place == Place::MenuBar && !has_heading {
+            has_heading = true;
+            let heading = note("Not in the Dock", theme).flex_none().pl(inset).py_1();
+            elements.push(heading.into_any_element());
+        }
+        elements.push(row);
+    }
+    elements
 }
 
 /// Creates a surface that appears above other content.

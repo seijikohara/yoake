@@ -51,9 +51,21 @@ pub struct App {
 pub struct RunningApp {
     /// The app.
     pub app: App,
-    /// Whether the app has an icon in the Dock. An app can hide its icon while it
+    /// Where the user finds the app. An app can hide its icon in the Dock while it
     /// runs, for example after the user closed its last window.
-    pub is_in_dock: bool,
+    pub place: Place,
+}
+
+/// The place where the user finds a running app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Place {
+    /// The app has an icon in the Dock.
+    Dock,
+    /// The app has no icon in the Dock, but it can show an icon in the menu bar.
+    MenuBar,
+    /// The user does not see the app, for example a part of macOS or a helper of
+    /// another app.
+    Background,
 }
 
 /// The largest number of words in a title. Three words are necessary for

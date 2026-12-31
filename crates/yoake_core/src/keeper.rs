@@ -425,7 +425,7 @@ mod tests {
     use jiff::{ToSpan as _, civil::date, tz::TimeZone};
 
     use super::*;
-    use crate::{PowerSource, ProcessId};
+    use crate::{Place, PowerSource, ProcessId};
 
     const RULE: u32 = 7;
     const LOW: Event = Event::HeldBack(Objection::LowCharge(20));
@@ -557,7 +557,7 @@ mod tests {
     fn running(identifier: &str) -> RunningApp {
         RunningApp {
             app: app(identifier),
-            is_in_dock: true,
+            place: Place::Dock,
         }
     }
 
@@ -692,7 +692,7 @@ mod tests {
         mac.observation.apps = vec![running("a.b"), running("a.c")];
         mac.observation.apps[0].app.name = "Other name".to_owned();
         assert_eq!(mac.observe(), []);
-        mac.observation.apps[0].is_in_dock = false;
+        mac.observation.apps[0].place = Place::Background;
         assert_eq!(mac.observe(), [], "the app runs without an icon");
         mac.observation.apps.remove(0);
         assert_eq!(end(&mac.observe()), EndReason::Completed);

@@ -149,7 +149,7 @@ Without a session and without rules, a closed panel needs no timer. Yoake then w
 - **Secrets in commands:** Yoake shows the first words of a command and leaves out options and probable passwords. It cannot recognize a short secret that you pass as a normal argument. The history and the command `pmset -g assertions` then also show the secret.
 - **Little work:** Yoake measures the processors, the network, and the disks, but not the graphics processor. A download below 100 kB/s or a copy below 2 MB/s counts as little work.
 - **Delay of a rule:** Yoake looks for commands every 10 seconds, so a rule can miss a short command. A rule for busy processors ends 60 to 70 seconds after the work.
-- **Apps:** The lists contain only apps with an icon in the Dock.
+- **Apps without an icon in the Dock:** The lists also contain background programs of other developers, because macOS does not tell which apps have an icon in the menu bar.
 - **Other programs:** Yoake derives the reasons from the names of the programs and their requests. It cannot end these requests.
 - **History:** The history contains the last 100 sessions. The list and the total do not include the time in which a rule kept the Mac awake.
 - **End of the app:** A session ends when Yoake quits. It does not continue after a restart, and the history does not contain it.

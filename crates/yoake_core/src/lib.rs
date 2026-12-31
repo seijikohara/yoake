@@ -21,7 +21,7 @@ pub use explanation::{Assertion, AssertionKind, Explanation, explain};
 pub use format::{clock, duration, short_duration};
 pub use keeper::{EndReason, Event, Keeper, Observation, Record, State};
 pub use load::Load;
-pub use process::{App, Process, ProcessId, RunningApp, SUDO, suggestions};
+pub use process::{App, Place, Process, ProcessId, RunningApp, SUDO, suggestions};
 pub use request::{Request, RequestError, StartRequest, UntilRequest};
 pub use rule::{Condition, Days, Rule, Schedule};
 pub use session::{Afterwards, Screen, Session, Until};

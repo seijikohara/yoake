@@ -140,6 +140,7 @@ Yoake checks every 3 seconds whether the command still runs.
 ### Wait for an app or for little work
 
 The list of apps contains the running apps with an icon in the Dock.
+The apps without such an icon follow below **Not in the Dock**, for example an app that is only in the menu bar. The background programs of macOS are not in the list.
 The session continues if the app hides its icon later, until the app quits.
 
 **This Mac has little work** ends the session after 10 minutes in which all these values stay below their limits:
@@ -204,7 +205,7 @@ A rule keeps the Mac awake while its condition is true, without a click.
 
 | Condition | Details | The Mac stays awake |
 | --- | --- | --- |
-| **An app runs** | Select a running app with an icon in the Dock. If the app is not in the list, open it. | While the app runs, also in the background |
+| **An app runs** | Select a running app. If the app is not in the list, open it. | While the app runs, also in the background |
 | **A command runs** | Enter the name of the program, such as `ffmpeg` | While a program with this name runs with your account, also outside a terminal |
 | **Days and times** | Select the days, a start, and an end | On these days between both times. If the end is before the start, the period ends on the next day. If both times are equal, it has 24 hours. |
 | **External display** | None | While at least one external display is connected |

@@ -5,8 +5,8 @@ use std::{any::Any, cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 use gpui::{App, AppContext as _, Entity};
 use jiff::{SignedDuration, Timestamp, ToSpan as _, ZonedDateTime, civil::date, tz::TimeZone};
 use yoake_core::{
-    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Load, Power, PowerSource,
-    Process, ProcessId, Record, Rule, RunningApp, Schedule, Screen, Until,
+    Afterwards, Assertion, AssertionKind, Condition, Days, EndReason, Load, Place, Power,
+    PowerSource, Process, ProcessId, Record, Rule, RunningApp, Schedule, Screen, Until,
 };
 use yoake_macos::{AppIcon, Error, SleepTimers};
 
@@ -300,16 +300,18 @@ pub fn processes() -> Vec<Process> {
 
 pub fn apps() -> Vec<RunningApp> {
     [
-        ("com.apple.FinalCut", "Final Cut Pro"),
-        ("com.apple.Safari", "Safari"),
-        ("com.apple.dt.Xcode", "Xcode"),
+        ("com.apple.FinalCut", "Final Cut Pro", Place::Dock),
+        ("com.apple.Safari", "Safari", Place::Dock),
+        ("com.apple.dt.Xcode", "Xcode", Place::Dock),
+        ("com.example.Beacon", "Beacon", Place::MenuBar),
+        ("com.example.Helper", "Helper", Place::Background),
     ]
-    .map(|(identifier, name)| RunningApp {
+    .map(|(identifier, name, place)| RunningApp {
         app: yoake_core::App {
             identifier: identifier.to_owned(),
             name: name.to_owned(),
         },
-        is_in_dock: true,
+        place,
     })
     .to_vec()
 }

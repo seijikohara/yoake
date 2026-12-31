@@ -280,6 +280,11 @@ fn the_mac_waits_for_an_app_or_little_work(cx: &mut TestAppContext) {
     click("An app quits", cx);
     click("Until Safari quits", cx);
     assert_eq!(end(&awake, cx).as_deref(), Some("Until Safari quits"));
+    let dock = cx.debug_bounds("Until Xcode quits").unwrap();
+    let menu_bar = cx.debug_bounds("Until Beacon quits").unwrap();
+    // The heading of the apps outside the Dock is between both lines.
+    assert!(menu_bar.top() > dock.bottom());
+    assert!(cx.debug_bounds("Until Helper quits").is_none());
     click("An app quits", cx);
     assert!(cx.debug_bounds("Until Safari quits").is_none());
 
@@ -584,6 +589,16 @@ fn the_editor_offers_every_condition(cx: &mut TestAppContext) {
         add(&days),
         "Monday, Tuesday, Wednesday, Thursday, and Sunday, 09:15 to 17:45"
     );
+}
+
+#[gpui::test]
+fn the_editor_lists_the_apps_in_the_menu_bar(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
+    click("Add rule", cx);
+    let dock = cx.debug_bounds("Xcode").unwrap();
+    let menu_bar = cx.debug_bounds("Beacon").unwrap();
+    assert!(menu_bar.top() > dock.bottom());
+    assert!(cx.debug_bounds("Helper").is_none());
 }
 
 #[gpui::test]

@@ -9,9 +9,9 @@ use jiff::{
     civil::{Date, Time},
 };
 use yoake_core::{
-    Afterwards, Condition, EndReason, Event, Explanation, Keeper, Objection, Observation, Power,
-    Process, Record, Request, Rule, Screen, Session, StartRequest, State, Until, UntilRequest,
-    explain, suggestions,
+    Afterwards, Condition, EndReason, Event, Explanation, Keeper, Objection, Observation, Place,
+    Power, Process, Record, Request, Rule, RunningApp, Screen, Session, StartRequest, State, Until,
+    UntilRequest, explain, suggestions,
 };
 use yoake_macos::{Error, SleepTimers};
 
@@ -195,15 +195,16 @@ impl Awake {
         suggestions(&self.last.processes)
     }
 
-    /// Returns the apps that the user can select. An app without an icon in the
-    /// Dock is often unknown to the user.
-    pub fn apps_in_dock(&self) -> Vec<yoake_core::App> {
-        self.last
-            .apps
-            .iter()
-            .filter(|running| running.is_in_dock)
-            .map(|running| running.app.clone())
-            .collect()
+    /// Returns the apps that the user can select, with the apps in the Dock first.
+    pub fn visible_apps(&self) -> Vec<RunningApp> {
+        let apps = self.last.apps.iter();
+        let mut apps: Vec<_> = apps
+            .filter(|running| running.place != Place::Background)
+            .cloned()
+            .collect();
+        // The order in each place stays alphabetical.
+        apps.sort_by_key(|running| running.place);
+        apps
     }
 
     /// Returns the other programs that keep the Mac awake. The list is current
@@ -956,14 +957,18 @@ mod tests {
                 let until = Until::AppQuits(app.clone());
                 awake.update(cx, |awake, cx| awake.start(until, cx));
             }
-            assert!(awake.read_with(cx, |awake, _| awake.apps_in_dock().contains(&app)));
-            mac.0.borrow_mut().apps[1].is_in_dock = false;
+            let is_visible = |awake: &Awake| {
+                let mut apps = awake.visible_apps().into_iter();
+                apps.any(|running| running.app == app)
+            };
+            assert!(awake.read_with(cx, |awake, _| is_visible(awake)));
+            mac.0.borrow_mut().apps[1].place = Place::Background;
             // macOS can report the end of the app before it updates its list.
             mac.report_change();
             cx.run_until_parked();
             awake.read_with(cx, |awake, _| {
                 assert!(awake.is_awake());
-                assert!(!awake.apps_in_dock().contains(&app));
+                assert!(!is_visible(awake));
             });
 
             // No report follows.
@@ -972,6 +977,16 @@ mod tests {
             cx.run_until_parked();
             assert!(!awake.read_with(cx, |awake, _| awake.is_awake()));
         }
+    }
+
+    #[gpui::test]
+    fn the_apps_in_the_menu_bar_follow_the_apps_in_the_dock(cx: &mut TestAppContext) {
+        let (_, awake) = open(Settings::default(), cx);
+        let names = awake.read_with(cx, |awake, _| {
+            let apps = awake.visible_apps().into_iter();
+            apps.map(|running| running.app.name).collect::<Vec<_>>()
+        });
+        assert_eq!(names, ["Final Cut Pro", "Safari", "Xcode", "Beacon"]);
     }
 
     #[gpui::test]
