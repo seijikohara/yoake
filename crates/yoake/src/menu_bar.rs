@@ -1,7 +1,7 @@
 //! The icon in the menu bar of macOS and the shortcut that works in every app.
 
 use futures_channel::mpsc;
-use gpui::{App, Entity, Global};
+use gpui_kit::{App, Entity, Global};
 use yoake_macos::{HotKeyError, HotKeys, Shortcut, StatusItem, StatusItemEvent};
 
 use crate::{
@@ -256,7 +256,7 @@ pub fn resume_shortcut(cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui_kit::TestAppContext;
 
     use super::*;
     use crate::fixtures::FakeMac;
@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(update(&mut registration, Some("⌘1"), USED), (true, true));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn the_icon_shows_the_state(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_global(Settings::default()));
         let mac = FakeMac::new();

@@ -2,9 +2,12 @@
 
 use std::time::Duration;
 
-use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, Context, FontWeight, Pixels, Role, SharedString,
-    div, prelude::*, px, relative,
+use gpui_kit::{
+    Animation, AnimationExt as _, AnyElement, App, Context, FontWeight, Pixels, Role,
+    component::button::{ButtonCustomVariant, ButtonVariants as _},
+    div,
+    prelude::*,
+    px, relative,
 };
 use jiff::{SignedDuration, SignedDurationRound, Unit};
 use yoake_core::{Afterwards, Until, duration};
@@ -15,8 +18,8 @@ use super::{
 };
 use crate::{
     awake::{Awake, describe, describe_objection, describe_rules},
-    theme::{ActiveTheme as _, sky as colors, tabular_digits},
-    ui::components::{CONTROL_HEIGHT, control},
+    theme::{BODY, TITLE, sky as colors, tabular_digits},
+    ui::components::button,
 };
 
 /// The time that the "Add 30 min" button adds.
@@ -25,10 +28,8 @@ const ADDED_MINUTES: u32 = 30;
 const SUNRISE: Duration = Duration::from_millis(600);
 
 const PADDING: Pixels = px(20.);
-const TITLE_SIZE: Pixels = px(21.);
 const TITLE_LINE_HEIGHT: f32 = 1.2;
 const TITLE_LINES: usize = 2;
-const TEXT_SIZE: Pixels = px(12.5);
 /// The width of the note at night. The moon is on the right side of the note.
 const NIGHT_NOTE_WIDTH: Pixels = px(232.);
 /// The number of lines of the note at night.
@@ -128,6 +129,8 @@ fn round_up(time: SignedDuration) -> SignedDuration {
 }
 
 impl Panel {
+    /// Shows the state as a title in front of the sky. The library has no element
+    /// with a picture behind its text.
     pub(super) fn hero(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let awake = self.awake.read(cx);
         let headline = Headline::new(awake, cx);
@@ -148,7 +151,7 @@ impl Panel {
             Some(start) => air
                 .with_animation(
                     ("sunrise", start.as_millisecond().cast_unsigned()),
-                    Animation::new(SUNRISE).with_easing(gpui::ease_out_quint()),
+                    Animation::new(SUNRISE).with_easing(gpui_kit::ease_out_quint()),
                     move |air, rise| air.child(sky.element(rise)),
                 )
                 .into_any_element(),
@@ -166,14 +169,14 @@ impl Panel {
             .p(PADDING)
             .pb_4()
             .overflow_hidden()
-            .text_color(gpui::white())
+            .text_color(gpui_kit::white())
             .child(air)
             .child(
                 div()
                     .relative()
                     .line_clamp(TITLE_LINES)
                     .text_ellipsis()
-                    .text_size(TITLE_SIZE)
+                    .text_size(TITLE)
                     .line_height(relative(TITLE_LINE_HEIGHT))
                     .font_weight(FontWeight::SEMIBOLD)
                     .font_features(tabular_digits())
@@ -191,7 +194,7 @@ impl Panel {
                                 .text_ellipsis()
                         }
                     })
-                    .text_size(TEXT_SIZE)
+                    .text_size(BODY)
                     .font_features(tabular_digits())
                     .child(note)
             }))
@@ -232,26 +235,23 @@ impl Panel {
         command: fn(&mut Awake, &mut Context<Awake>),
     ) -> AnyElement {
         let awake = self.awake.clone();
-        control(label, Role::Button, SharedString::from(label), cx.theme())
-            .flex()
-            .items_center()
-            .h(CONTROL_HEIGHT)
-            .px_3()
-            .rounded(px(6.))
-            .bg(colors::night().opacity(BUTTON_OPACITY))
-            .hover(|style| style.bg(colors::night().opacity(BUTTON_HOVER_OPACITY)))
-            .active(|style| style.opacity(0.7))
-            // The focus color of the theme is not visible in front of each sky.
-            .focus_visible(|style| style.border_color(gpui::white()))
+        let night = colors::night();
+        let colors = ButtonCustomVariant::new(cx)
+            .foreground(gpui_kit::white())
+            .hover(night.opacity(BUTTON_HOVER_OPACITY))
+            .active(night.opacity(BUTTON_HOVER_OPACITY));
+        button(label, label)
+            .custom(colors)
+            // The variant would make its color more transparent.
+            .bg(night.opacity(BUTTON_OPACITY))
             .on_click(move |_, _, cx| awake.update(cx, command))
-            .child(label)
             .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Hsla, white};
+    use gpui_kit::{Hsla, white};
 
     use super::*;
     use crate::theme::{
@@ -272,8 +272,10 @@ mod tests {
     /// Returns the lower edge of the text as a part of the height of the sky.
     fn text_end(title_lines: f32, note_lines: f32) -> f32 {
         const NOTE_LINE_HEIGHT: f32 = 1.4;
-        let title = TITLE_SIZE * TITLE_LINE_HEIGHT * title_lines;
-        (PADDING + title + TEXT_SIZE * NOTE_LINE_HEIGHT * note_lines) / sky::HEIGHT
+        const REM: Pixels = px(16.);
+        let title = TITLE.to_pixels(REM) * TITLE_LINE_HEIGHT * title_lines;
+        let note = BODY.to_pixels(REM) * NOTE_LINE_HEIGHT * note_lines;
+        (PADDING + title + note) / sky::HEIGHT
     }
 
     fn assert_readable(sky: Sky, title_lines: f32, note_lines: f32) {

@@ -22,7 +22,7 @@ pub mod ui;
 pub mod windows;
 
 use futures_channel::mpsc;
-use gpui::{App, AppContext as _, AsyncApp, Entity, QuitMode};
+use gpui_kit::{App, AppContext as _, AsyncApp, Entity, QuitMode};
 use yoake_core::Request;
 use yoake_macos::show_earlier_instance;
 
@@ -32,7 +32,6 @@ use crate::{
     awake::{Awake, Notice},
     settings::Settings,
     system::ThisMac,
-    theme::Theme,
     ui::{preferences, toast},
 };
 
@@ -43,7 +42,7 @@ pub fn run() {
         return;
     }
     let (sender, urls) = mpsc::unbounded();
-    let app = gpui_platform::application()
+    let app = gpui_kit::application()
         .with_assets(Assets)
         .with_quit_mode(QuitMode::Explicit);
     app.on_open_urls(move |urls| {
@@ -52,10 +51,10 @@ pub fn run() {
     });
     app.on_reopen(menu_bar::show_panel);
     app.run(|cx: &mut App| {
-        cx.set_global(Theme::for_appearance(cx.window_appearance()));
+        gpui_kit::init(cx);
+        theme::init(cx);
         cx.set_global(Settings::load());
         actions::init(cx);
-        ui::text_input::init(cx);
         cx.on_action(|_: &ShowSettings, cx| preferences::show(cx));
         windows::follow_open_windows(cx);
         let history = settings::load_history();

@@ -3,7 +3,7 @@
 The document is for Rust developers who want to change Yoake.
 
 - **Language:** Yoake is a native macOS app, written in Rust.
-- **User interface:** [GPUI](https://gpui.rs) draws the windows on the GPU.
+- **User interface:** [GPUI](https://gpui.rs) draws the windows on the GPU. The controls and the icons come from [GPUI Kit](https://gpui-kit.com), which contains GPUI.
 - **Data:** The app keeps the settings, the history, and the unfinished work as JSON in the user defaults of macOS.
 
 ## Build from source
@@ -73,12 +73,20 @@ flowchart TD
 | `crates/yoake/src/awake.rs` | The state of the app. The file observes the Mac and applies the decision. |
 | `crates/yoake/src/system.rs` | The interface between the app and `yoake_macos`. The tests replace the interface. |
 | `crates/yoake/src/settings.rs` | The settings, the history, and the unfinished work in the user defaults |
+| `crates/yoake/src/theme.rs` | Selects the colors for the appearance of macOS, and defines the text sizes and the colors of the sky |
+| `crates/yoake/assets/theme.json` | The colors of the controls in the light and in the dark appearance |
+| `crates/yoake/src/assets.rs` | The list of the icons that the executable contains |
+| `crates/yoake/src/windows.rs` | Opens the window of the settings, and finds the display for a window |
+| `crates/yoake/src/popover.rs` | Opens the panel at the icon, and closes the panel after a click outside |
+| `crates/yoake/src/ui/components.rs` | The building blocks that several windows use |
 | `crates/yoake/src/ui/panel` | The panel below the icon in the menu bar |
 | `crates/yoake/src/ui/preferences` | The pages of the settings |
+| `crates/yoake/src/ui/toast.rs` | The messages at the lower edge of the display |
 | `crates/yoake/src/fixtures.rs` | A fake Mac for the tests and the images of the documentation |
 | `resources/Info.plist` | The properties of the app bundle |
 | `script/bundle` | Creates and signs the app bundle |
 | `script/third-party-licenses` | Prints the licenses of all dependencies |
+| `script/Apache-2.0.txt` | The license text for packages without a license file |
 | `.github/workflows/ci.yml` | Checks each pull request and each commit on `develop` |
 | `.github/workflows/build.yml` | Tests a commit, and builds the app bundle for `nightly.yml` and `release.yml` |
 | `.github/workflows/nightly.yml` | Replaces the nightly build |
@@ -93,10 +101,17 @@ flowchart TD
 - **Plain words:** An explanation says what the program does for the user, not the name of the request. Add new programs to `PURPOSES`, with the most specific entry first.
 - **A reason for each `unsafe` block:** Describe in a `SAFETY` comment why the call is correct.
 
+## Components and dependencies
+
+- **Components:** Build the window with the components of [GPUI Kit](https://gpui-kit.com). Create an own element only if GPUI Kit has no component with the function, and describe the reason in a comment.
+- **Versions:** Keep each crate at its latest version. The command `cargo update --dry-run --verbose` lists the crates with a newer version.
+- **Older versions:** If another crate needs an older version, write the reason above the entry in `Cargo.toml`.
+- **Unused crates:** Remove each crate and each feature that the code does not use.
+
 ## Sign the app with your own certificate
 
-By default, `script/bundle` creates an ad hoc signature.
-macOS cannot recognize two builds with an ad hoc signature as the same app.
+By default, `script/bundle` creates an ad hoc signature, so macOS cannot recognize two builds as the same app.
+
 A certificate from your own keychain gives your builds the same identity on your own Mac:
 
 1. Open **Keychain Access**, and select **Keychain Access** > **Certificate Assistant** > **Create a Certificate**.

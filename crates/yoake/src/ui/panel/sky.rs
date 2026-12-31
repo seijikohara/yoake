@@ -6,7 +6,7 @@
 
 use std::f32::consts::TAU;
 
-use gpui::{
+use gpui_kit::{
     Bounds, Canvas, Hsla, PathBuilder, Pixels, Point, Styled as _, Window, canvas, fill,
     linear_color_stop, linear_gradient, point, px, size,
 };
@@ -67,7 +67,7 @@ const MIST: [(f32, f32, f32, f32); 4] = [
     (36., 10., 60., 5.),
 ];
 
-/// What the sky shows.
+/// What the sky shows. The library has no picture that changes with a session.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sky {
     Night,

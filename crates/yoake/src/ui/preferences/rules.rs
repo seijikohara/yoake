@@ -1,24 +1,34 @@
 //! The list of the rules and the editor of one rule.
 
-use gpui::{
-    App, Context, Div, Entity, Focusable as _, Role, SharedString, Stateful, Subscription, Toggled,
-    Window, div, prelude::*, px,
+use gpui_kit::{
+    AnyElement, App, Context, Div, Entity, Role, SharedString, Subscription, Window,
+    component::{
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
+        button::ButtonVariants as _,
+        button::{Toggle, ToggleGroup, ToggleVariants as _},
+        empty::EmptyContent,
+        h_flex,
+        input::{Input, InputEvent, InputState},
+        radio::{Radio, RadioGroup},
+        scroll::ScrollableElement as _,
+        time_field::TimeFieldState,
+    },
+    div,
+    prelude::*,
+    px,
 };
 use jiff::civil::Time;
 use yoake_core::{Condition, Days, Place, Rule, RunningApp, Schedule, Screen};
 
 use super::Preferences;
 use crate::{
-    assets::Icon,
+    assets::IconName,
     settings::{Settings, change},
     system::IconSource,
-    theme::Theme,
-    ui::{
-        components::{
-            Button, CONTROL_HEIGHT, ROW_HEIGHT, app_icon, control, group_apps, icon, note,
-            radio_group, row, section_title, surface, switch, switch_control, time_stepper, track,
-        },
-        text_input::{TextChanged, TextInput},
+    theme::BODY,
+    ui::components::{
+        ROW_HEIGHT, app_icon, button, choice, control_text, empty_page, group_apps, icon,
+        icon_button, note, row, row_text, section_title, surface, switch, switch_line, time_field,
     },
 };
 
@@ -26,6 +36,13 @@ const DAY_LABELS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /// The loads that the user can select, in percent.
 const LOADS: [(u8, &str); 4] = [(10, "10%"), (25, "25%"), (50, "50%"), (75, "75%")];
 const DEFAULT_LOAD: u8 = 50;
+const DEFAULT_SCHEDULE: Schedule = Schedule {
+    days: Days::WORKDAYS,
+    from: Time::constant(9, 0, 0, 0),
+    to: Time::constant(18, 0, 0, 0),
+};
+/// The number of conditions in a line.
+const KIND_COLUMNS: u16 = 3;
 /// The number of apps that the editor shows without scrolling.
 const VISIBLE_APPS: f32 = 3.5;
 
@@ -72,14 +89,14 @@ impl Kind {
         }
     }
 
-    const fn icon(self) -> Icon {
+    const fn icon(self) -> IconName {
         match self {
-            Self::App => Icon::Window,
-            Self::Command => Icon::Terminal,
-            Self::Schedule => Icon::Clock,
-            Self::ExternalDisplay => Icon::Display,
-            Self::PowerAdapter => Icon::Bolt,
-            Self::Busy => Icon::Gauge,
+            Self::App => IconName::AppWindow,
+            Self::Command => IconName::Terminal,
+            Self::Schedule => IconName::Clock,
+            Self::ExternalDisplay => IconName::Monitor,
+            Self::PowerAdapter => IconName::Zap,
+            Self::Busy => IconName::Gauge,
         }
     }
 }
@@ -90,40 +107,61 @@ pub(super) struct Draft {
     id: Option<u32>,
     kind: Kind,
     app: Option<yoake_core::App>,
-    command: Entity<TextInput>,
-    schedule: Schedule,
+    command: Entity<InputState>,
+    days: Days,
+    from: Entity<TimeFieldState>,
+    to: Entity<TimeFieldState>,
     load: u8,
     screen: Screen,
-    _changes: Subscription,
+    _subscriptions: [Subscription; 3],
 }
 
 impl Draft {
     /// Creates a draft with the values of a rule, or with the default values.
     fn new(rule: Option<&Rule>, window: &mut Window, cx: &mut Context<Preferences>) -> Self {
-        let command = cx.new(|cx| TextInput::new("Name of the command", "For example ffmpeg", cx));
-        let changes = cx.subscribe(&command, |_, _, _: &TextChanged, cx| cx.notify());
+        let command = cx.new(|cx| InputState::new(window, cx).placeholder("For example ffmpeg"));
+        let events = cx.subscribe(&command, |this, _, event, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => this.save_draft(cx),
+            _ => {}
+        });
+        let schedule = match rule.map(|rule| &rule.condition) {
+            Some(Condition::Schedule(schedule)) => *schedule,
+            _ => DEFAULT_SCHEDULE,
+        };
+        let mut field = |time| {
+            cx.new(|cx| {
+                let mut field = TimeFieldState::new(window, cx);
+                field.set_time(time, window, cx);
+                field
+            })
+        };
+        let (from, to) = (field(schedule.from), field(schedule.to));
+        let subscriptions = [
+            events,
+            cx.observe(&from, |_, _, cx| cx.notify()),
+            cx.observe(&to, |_, _, cx| cx.notify()),
+        ];
         let mut draft = Self {
             id: rule.map(|rule| rule.id),
             kind: rule.map_or(Kind::App, |rule| Kind::of(&rule.condition)),
             app: None,
             command,
-            schedule: Schedule {
-                days: Days::WORKDAYS,
-                from: Time::constant(9, 0, 0, 0),
-                to: Time::constant(18, 0, 0, 0),
-            },
+            days: schedule.days,
+            from,
+            to,
             load: DEFAULT_LOAD,
             screen: rule.map_or_else(Screen::default, |rule| rule.screen),
-            _changes: changes,
+            _subscriptions: subscriptions,
         };
         match rule.map(|rule| &rule.condition) {
             Some(Condition::AppRuns(app)) => draft.app = Some(app.clone()),
             Some(Condition::CommandRuns(name)) => draft
                 .command
-                .update(cx, |input, cx| input.set_text(name, window, cx)),
-            Some(Condition::Schedule(schedule)) => draft.schedule = *schedule,
+                .update(cx, |input, cx| input.set_value(name.clone(), window, cx)),
             Some(Condition::Busy { percent }) => draft.load = *percent,
-            Some(Condition::ExternalDisplay | Condition::PowerAdapter) | None => {}
+            Some(Condition::Schedule(_) | Condition::ExternalDisplay | Condition::PowerAdapter)
+            | None => {}
         }
         draft
     }
@@ -136,12 +174,16 @@ impl Draft {
                 .clone()
                 .map(Condition::AppRuns)
                 .ok_or("Select an app"),
-            Kind::Command => match self.command.read(cx).text().trim() {
+            Kind::Command => match self.command.read(cx).value().trim() {
                 "" => Err("Enter the name of a command"),
                 name => Ok(Condition::CommandRuns(name.to_owned())),
             },
-            Kind::Schedule if self.schedule.days.is_empty() => Err("Select at least one day"),
-            Kind::Schedule => Ok(Condition::Schedule(self.schedule)),
+            Kind::Schedule if self.days.is_empty() => Err("Select at least one day"),
+            Kind::Schedule => Ok(Condition::Schedule(Schedule {
+                days: self.days,
+                from: self.from.read(cx).time(),
+                to: self.to.read(cx).time(),
+            })),
             Kind::ExternalDisplay => Ok(Condition::ExternalDisplay),
             Kind::PowerAdapter => Ok(Condition::PowerAdapter),
             Kind::Busy => Ok(Condition::Busy { percent: self.load }),
@@ -150,24 +192,24 @@ impl Draft {
 }
 
 impl Preferences {
-    pub(super) fn rules(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    pub(super) fn rules(&self, cx: &mut Context<Self>) -> AnyElement {
         let rules = cx.global::<Settings>().rules.clone();
         let is_adding = self.draft.as_ref().is_some_and(|draft| draft.id.is_none());
-        let add = Button::new("add-rule", "Add rule")
-            .icon(Icon::Plus)
-            .enabled(self.draft.is_none())
+        let add = button("add-rule", "Add rule")
+            .outline()
+            .icon(Icon::new(IconName::Plus))
+            .disabled(self.draft.is_some())
             .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx)));
-        let page = div().flex().flex_col().gap_3().px_6().py_4();
         if rules.is_empty() && !is_adding {
-            return page
-                .items_start()
-                .px_8()
-                .child(div().child("No rules yet").child(note(
-                    "A rule keeps this Mac awake without a click, for example while an app \
-                         or a command runs.",
-                    theme,
-                )))
-                .child(add);
+            return empty_page(
+                IconName::SlidersHorizontal,
+                "No rules yet",
+                "A rule keeps this Mac awake without a click, for example while an app or a \
+                 command runs.",
+                cx,
+            )
+            .content(EmptyContent::new().child(add))
+            .into_any_element();
         }
         let last = rules.len().saturating_sub(1);
         let lines: Vec<_> = rules
@@ -179,16 +221,17 @@ impl Preferences {
                     .as_ref()
                     .is_some_and(|draft| draft.id == Some(rule.id));
                 let line = if is_edited {
-                    self.editor(theme, cx)
+                    self.editor(cx)
                 } else {
-                    self.rule(rule, theme, cx)
+                    self.rule(rule, cx)
                 };
                 line.when(index < last, |this| {
-                    this.border_b_1().border_color(theme.border)
+                    this.border_b_1().border_color(cx.theme().border)
                 })
             })
             .collect();
-        let new_rule = is_adding.then(|| surface(theme).child(self.editor(theme, cx)));
+        let new_rule = is_adding.then(|| surface(cx).child(self.editor(cx)));
+        let page = div().flex().flex_none().flex_col().gap_3().px_6().py_4();
         page.child(
             div()
                 .flex()
@@ -198,7 +241,7 @@ impl Preferences {
                 .child(
                     note(
                         "This Mac stays awake while the condition of a rule is true.",
-                        theme,
+                        cx,
                     )
                     .flex_1(),
                 )
@@ -206,12 +249,13 @@ impl Preferences {
         )
         .children(new_rule)
         .when(!lines.is_empty(), |this| {
-            this.child(surface(theme).children(lines))
+            this.child(surface(cx).children(lines))
         })
+        .into_any_element()
     }
 
     /// Shows a rule as a sentence.
-    fn rule(&self, rule: &Rule, theme: &Theme, cx: &Context<Self>) -> Div {
+    fn rule(&self, rule: &Rule, cx: &Context<Self>) -> Div {
         let id = rule.id;
         let description = rule.condition.description();
         let awake = self.awake.read(cx);
@@ -228,21 +272,20 @@ impl Preferences {
             (false, Screen::MayTurnOff) => None,
         };
         let state_color = if is_active {
-            theme.accent
+            cx.theme().primary
         } else {
-            theme.text_muted
+            cx.theme().muted_foreground
         };
-        let is_free = self.draft.is_none();
+        let is_editing = self.draft.is_some();
         let color = if rule.is_enabled {
-            theme.text
+            cx.theme().foreground
         } else {
-            theme.text_muted
+            cx.theme().muted_foreground
         };
-        let toggle = switch_control(
+        let (line, switch) = switch_line(
             ("rule", id),
             description.clone(),
             rule.is_enabled,
-            theme,
             move |is_on, _, cx| {
                 change(cx, |settings| {
                     if let Some(rule) = settings.rules.iter_mut().find(|rule| rule.id == id) {
@@ -250,18 +293,14 @@ impl Preferences {
                     }
                 });
             },
-        )
-        .flex_1()
-        .min_w_0()
-        .gap_3()
-        .child(track(rule.is_enabled, theme))
-        .child(
+        );
+        let line = line.flex_1().min_w_0().child(switch).child(
             div()
                 .flex_1()
                 .min_w_0()
                 .text_color(color)
                 .child(description.clone())
-                .children(state.map(|state| note(state, theme).text_color(state_color))),
+                .children(state.map(|state| note(state, cx).text_color(state_color))),
         );
         div()
             .flex()
@@ -270,21 +309,27 @@ impl Preferences {
             .pl_3()
             .pr_2()
             .py_2()
-            .child(toggle)
+            .child(line)
             .child(
-                Button::icon_only(("edit", id), format!("Edit: {description}"), Icon::Pencil)
-                    .enabled(is_free)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.edit(Some(id), window, cx);
-                    })),
+                icon_button(
+                    ("edit", id),
+                    IconName::Pencil,
+                    format!("Edit: {description}"),
+                )
+                .tooltip("Edit rule")
+                .disabled(is_editing)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.edit(Some(id), window, cx);
+                })),
             )
             .child(
-                Button::icon_only(
+                icon_button(
                     ("delete", id),
+                    IconName::Trash,
                     format!("Delete: {description}"),
-                    Icon::Trash,
                 )
-                .enabled(is_free)
+                .tooltip("Delete rule")
+                .disabled(is_editing)
                 .on_click(move |_, _, cx| {
                     change(cx, |settings| settings.rules.retain(|rule| rule.id != id));
                 }),
@@ -335,8 +380,11 @@ impl Preferences {
             return;
         };
         draft.kind = kind;
-        if kind == Kind::Command {
-            draft.command.focus_handle(cx).focus(window, cx);
+        // The arrow keys select the next condition, so the focus must stay there.
+        if kind == Kind::Command && !window.last_input_was_keyboard() {
+            draft
+                .command
+                .update(cx, |input, cx| input.focus(window, cx));
         }
         cx.notify();
     }
@@ -358,44 +406,43 @@ impl Preferences {
         }
     }
 
-    fn editor(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn editor(&self, cx: &mut Context<Self>) -> Div {
         let Some(draft) = &self.draft else {
             return div();
         };
-        let selected = draft.kind;
+        let selected = Kind::ALL.iter().position(|kind| *kind == draft.kind);
         let kinds = Kind::ALL.map(|kind| {
-            let is_selected = kind == selected;
-            let hover = theme.hover;
-            let color = if is_selected {
-                theme.text
-            } else {
-                theme.text_muted
-            };
-            control(kind.label(), Role::RadioButton, kind.label(), theme)
-                .aria_toggled(Toggled::from(is_selected))
-                .flex()
-                .items_center()
-                .gap_2()
-                .h(ROW_HEIGHT)
-                .px_2()
-                .rounded(px(6.))
-                .text_color(color)
-                .when(is_selected, |this| this.bg(theme.control_hover))
-                .when(!is_selected, |this| {
-                    this.hover(move |style| style.bg(hover))
-                })
-                .active(|style| style.opacity(0.7))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.set_kind(kind, window, cx);
-                }))
-                .child(icon(kind.icon(), color))
-                .child(kind.label())
+            Radio::new(kind.label())
+                .small()
+                .accessibility_label(kind.label())
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .child(icon(kind.icon(), cx.theme().muted_foreground))
+                        .child(control_text(kind.label())),
+                )
         });
+        let kinds = RadioGroup::horizontal("kinds")
+            .grid()
+            .grid_cols(KIND_COLUMNS)
+            .gap_x_2()
+            .gap_y_3()
+            .selected_index(selected)
+            .children(kinds)
+            .on_change(cx.listener(|this, &index: &usize, window, cx| {
+                this.set_kind(Kind::ALL[index], window, cx);
+            }));
         let details = match draft.kind {
-            Kind::App => Some(self.app_details(draft, theme, cx).into_any_element()),
-            Kind::Command => Some(draft.command.clone().into_any_element()),
-            Kind::Schedule => Some(Self::schedule_details(draft, theme, cx).into_any_element()),
-            Kind::Busy => Some(Self::load_details(draft, theme, cx).into_any_element()),
+            Kind::App => Some(self.app_details(draft, cx).into_any_element()),
+            Kind::Command => Some(
+                Input::new(&draft.command)
+                    .small()
+                    .text_size(BODY)
+                    .aria_label("Name of the command")
+                    .into_any_element(),
+            ),
+            Kind::Schedule => Some(Self::schedule_details(draft, cx).into_any_element()),
+            Kind::Busy => Some(Self::load_details(draft, cx).into_any_element()),
             Kind::ExternalDisplay | Kind::PowerAdapter => None,
         };
         let condition = draft.condition(cx);
@@ -415,38 +462,23 @@ impl Preferences {
             Some(_) => ("Edit rule", "Save"),
             None => ("New rule", "Save rule"),
         };
-        let command = draft.command.focus_handle(cx);
         div()
             .flex()
             .flex_col()
             .gap_3()
             .p_3()
-            .on_key_down(
-                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                    // Return on a button clicks the button.
-                    if event.keystroke.key == "enter" && command.is_focused(window) {
-                        // The field would add a line break to the name.
-                        cx.stop_propagation();
-                        this.save_draft(cx);
-                    }
-                }),
-            )
             .child(section_title(title))
             .child(
                 div()
-                    .id("kinds")
-                    .role(Role::RadioGroup)
+                    .id("condition")
+                    .role(Role::Group)
                     .aria_label("Condition")
-                    .grid()
-                    .grid_cols(3)
-                    .gap_1()
-                    .children(kinds),
+                    .child(kinds),
             )
             .children(details)
             .child(switch(
                 "Keep the displays on",
                 draft.screen == Screen::StaysOn,
-                theme,
                 set_screen,
             ))
             .child(
@@ -454,22 +486,23 @@ impl Preferences {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(note(sentence, theme).flex_1().min_w_0())
+                    .child(note(sentence, cx).flex_1().min_w_0())
                     .child(
-                        Button::new("cancel-rule", "Cancel")
+                        button("cancel-rule", "Cancel")
+                            .outline()
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_draft(cx))),
                     )
                     .child(
-                        Button::new("save-rule", save)
+                        button("save-rule", save)
                             .primary()
-                            .enabled(is_complete)
+                            .disabled(!is_complete)
                             .on_click(cx.listener(|this, _, _, cx| this.save_draft(cx))),
                     ),
             )
     }
 
     /// Lists the running apps, and the app of the rule although it does not run.
-    fn app_details(&self, draft: &Draft, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn app_details(&self, draft: &Draft, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut apps = self.awake.read(cx).visible_apps();
         if let Some(app) = &draft.app
             && !apps
@@ -490,18 +523,14 @@ impl Preferences {
                 let image = self.icons.update(cx, |icons, cx| icons.icon(source, cx));
                 let set_app = set_app.clone();
                 let name = app.name.clone();
-                let row = row(
-                    SharedString::from(app.identifier.clone()),
-                    name.clone(),
-                    theme,
-                )
-                .aria_toggled(Toggled::from(is_selected))
-                .on_click(move |_, window, cx| set_app(app.clone(), window, cx))
-                .child(app_icon(image, Icon::Window, theme))
-                .child(div().flex_1().min_w_0().truncate().child(name))
-                .when(is_selected, |this| {
-                    this.child(icon(Icon::Check, theme.accent))
-                });
+                let row = row(SharedString::from(app.identifier.clone()), name.clone())
+                    .toggled(is_selected)
+                    .on_click(move |_, window, cx| set_app(app.clone(), window, cx))
+                    .child(app_icon(image, IconName::AppWindow, cx))
+                    .child(row_text(name))
+                    .when(is_selected, |this| {
+                        this.child(icon(IconName::Check, cx.theme().primary))
+                    });
                 (place, row.into_any_element())
             })
             .collect();
@@ -512,83 +541,73 @@ impl Preferences {
             .aria_label("Apps")
             .flex()
             .flex_col()
+            .flex_none()
+            // The scroll area would otherwise fill the parent.
+            .h_auto()
             .max_h(ROW_HEIGHT * VISIBLE_APPS)
-            .overflow_y_scroll()
-            .children(group_apps(rows, px(8.), theme))
+            .overflow_y_scrollbar()
+            .children(group_apps(rows, px(8.), cx))
             .when(is_empty, |this| {
-                this.child(note("Open the app, and it appears here.", theme).px_2())
+                this.child(note("Open the app, and it appears here.", cx).px_2())
             })
     }
 
-    fn schedule_details(draft: &Draft, theme: &Theme, cx: &Context<Self>) -> Div {
-        let days = draft.schedule.days;
-        let toggle = Self::change_draft(cx, |draft, index| {
-            draft.schedule.days = draft.schedule.days.toggled(index);
-        });
-        let buttons = (0..).zip(DAY_LABELS).map(|(index, label)| {
+    fn schedule_details(draft: &Draft, cx: &Context<Self>) -> Div {
+        let days = draft.days;
+        let set_days = Self::change_draft(cx, |draft, days| draft.days = days);
+        let toggles = (0..).zip(DAY_LABELS).map(|(index, label)| {
             let is_selected = days.contains(index);
-            let toggle = toggle.clone();
-            let (background, hover) = if is_selected {
-                (theme.control_hover, theme.control_hover)
-            } else {
-                (gpui::transparent_black(), theme.hover)
-            };
-            control(label, Role::CheckBox, label, theme)
-                .aria_toggled(Toggled::from(is_selected))
+            Toggle::new(label)
+                .label(label)
+                .checked(is_selected)
                 .flex_1()
+                .text_size(BODY)
+                // The usual color of a pressed toggle is almost the background.
+                .when(is_selected, |this| {
+                    this.bg(cx.theme().primary)
+                        .text_color(cx.theme().primary_foreground)
+                })
+        });
+        let group = ToggleGroup::new("days")
+            .accessibility_label("Days")
+            .segmented()
+            .outline()
+            .small()
+            .w_full()
+            .children(toggles)
+            .on_click(move |states, window, cx| {
+                let changed = (0..)
+                    .zip(states)
+                    .filter(|&(index, state)| days.contains(index) != *state)
+                    .fold(days, |days, (index, _)| days.toggled(index));
+                set_days(changed, window, cx);
+            });
+        div().flex().flex_col().gap_3().child(group).child(
+            div()
                 .flex()
                 .items_center()
-                .justify_center()
-                .h(CONTROL_HEIGHT)
-                .rounded(px(6.))
-                .bg(background)
-                .hover(move |style| style.bg(hover))
-                .active(|style| style.opacity(0.7))
-                .text_color(if is_selected {
-                    theme.text
-                } else {
-                    theme.text_muted
-                })
-                .on_click(move |_, window, cx| toggle(index, window, cx))
-                .child(label)
-        });
-        let from = Self::change_draft(cx, |draft, time| draft.schedule.from = time);
-        let to = Self::change_draft(cx, |draft, time| draft.schedule.to = time);
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(div().flex().gap_1().children(buttons))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child("From")
-                    .child(time_stepper("From", draft.schedule.from, theme, from))
-                    .child("to")
-                    .child(time_stepper("To", draft.schedule.to, theme, to)),
-            )
+                .gap_2()
+                .child("From")
+                .child(time_field("From", &draft.from))
+                .child("to")
+                .child(time_field("To", &draft.to)),
+        )
     }
 
-    fn load_details(draft: &Draft, theme: &Theme, cx: &Context<Self>) -> Div {
-        let selected = LOADS
-            .into_iter()
-            .find(|(load, _)| *load == draft.load)
-            .unwrap_or((draft.load, ""));
-        let set_load = Self::change_draft(cx, |draft, (load, _): (u8, &str)| draft.load = load);
+    fn load_details(draft: &Draft, cx: &Context<Self>) -> Div {
+        let set_load = Self::change_draft(cx, |draft, load| draft.load = load);
+        let loads = choice(
+            "Lowest load",
+            &LOADS,
+            draft.load,
+            LOADS.len() as u16,
+            set_load,
+        );
         div()
             .flex()
             .items_center()
-            .gap_3()
+            .gap_4()
             .child("At least")
-            .child(radio_group(
-                "Lowest load",
-                &LOADS,
-                selected,
-                |(_, label)| label,
-                theme,
-                set_load,
-            ))
+            .child(loads)
     }
 }

@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
-use gpui::{App, AppContext as _, Context, Entity, Global, RenderImage};
+use gpui_kit::{App, AppContext as _, Context, Entity, Global, RenderImage};
 use image::{Frame, RgbaImage};
 use yoake_macos::AppIcon;
 
@@ -77,12 +77,12 @@ fn render_image(icon: AppIcon) -> Option<Arc<RenderImage>> {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui_kit::TestAppContext;
 
     use super::*;
     use crate::{fixtures::FakeMac, settings::Settings};
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn a_background_thread_loads_the_icon_once(cx: &mut TestAppContext) {
         let icons = cx.update(|cx| {
             cx.set_global(Settings::default());

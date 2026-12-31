@@ -5,10 +5,10 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{
-    App, AppContext as _, Bounds, Context, Global, Pixels, Render, Size, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, point, px,
-    size,
+use gpui_kit::{
+    App, AppContext as _, Bounds, Context, Global, Pixels, Render, Size, Styled as _, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, base::Root,
+    point, px, size, transparent_black,
 };
 use yoake_macos::{ItemPosition, NativeWindow};
 
@@ -21,21 +21,13 @@ const MARGIN: Pixels = px(6.);
 const CLICK_TIME: Duration = Duration::from_millis(250);
 
 /// The panel that is open, and the time when the last one closed.
-struct Popover<V: 'static> {
-    window: Option<WindowHandle<V>>,
+#[derive(Default)]
+struct Popover {
+    window: Option<WindowHandle<Root>>,
     closed_at: Option<Instant>,
 }
 
-impl<V> Global for Popover<V> {}
-
-impl<V> Default for Popover<V> {
-    fn default() -> Self {
-        Self {
-            window: None,
-            closed_at: None,
-        }
-    }
-}
+impl Global for Popover {}
 
 /// Opens the panel below the icon, or closes it if it is open.
 ///
@@ -47,13 +39,13 @@ pub fn toggle<V: Render + 'static>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
-    let popover = cx.default_global::<Popover<V>>();
+    let popover = cx.default_global::<Popover>();
     let has_closed_now = popover
         .closed_at
         .take()
         .is_some_and(|time| time.elapsed() < CLICK_TIME);
     if popover.window.is_some() {
-        close::<V>(cx);
+        close(cx);
     } else if !has_closed_now {
         open(position, initial_size, cx, build);
     }
@@ -85,39 +77,36 @@ pub fn open<V: Render + 'static>(
         ..WindowOptions::default()
     };
     let window = cx.open_window(options, |window, cx| {
+        let view = cx.new(|cx| build(window, cx));
         cx.new(|cx| {
             cx.observe_window_activation(window, |_, window, cx| {
                 if !window.is_window_active() {
                     cx.defer(|cx| {
-                        close::<V>(cx);
+                        close(cx);
                     });
                 }
             })
             .detach();
-            build(window, cx)
+            // The panel has its own translucent background.
+            Root::new(view, window, cx).bg(transparent_black())
         })
     });
     cx.spawn(async move |cx| match window.await {
-        Ok(window) => cx.update(|cx| cx.default_global::<Popover<V>>().window = Some(window)),
+        Ok(window) => cx.update(|cx| cx.default_global::<Popover>().window = Some(window)),
         Err(error) => log::error!("Cannot open the panel: {error}"),
     })
     .detach();
 }
 
 /// Closes the panel. Returns whether it was open.
-pub fn close<V: 'static>(cx: &mut App) -> bool {
-    let popover = cx.default_global::<Popover<V>>();
+pub fn close(cx: &mut App) -> bool {
+    let popover = cx.default_global::<Popover>();
     let Some(window) = popover.window.take() else {
         return false;
     };
     popover.closed_at = Some(Instant::now());
     crate::windows::close(window, cx);
     true
-}
-
-/// Returns the panel while it is open.
-pub fn window<V: 'static>(cx: &App) -> Option<WindowHandle<V>> {
-    cx.try_global::<Popover<V>>()?.window
 }
 
 /// Returns the largest height of the panel on its display.
