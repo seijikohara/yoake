@@ -136,9 +136,9 @@ The [user guide](docs/guide.md) explains the panel, the rules, the settings, and
 
 | State | Measurement | Value |
 | --- | --- | --- |
-| In the menu bar | Memory | 23 MB |
+| In the menu bar | Memory | 18 MB |
 | In the menu bar | CPU time in 10 min | 0.02 s |
-| On the disk | Size of the app | 14 MB |
+| On the disk | Size of the app | 23 MB |
 
 Without a session and without rules, a closed panel needs no timer. Yoake then waits until macOS reports a change.
 
@@ -148,7 +148,7 @@ Without a session and without rules, a closed panel needs no timer. Yoake then w
 - **Build:** A release build on December 31, 2026
 - **Mac:** Apple M2 Pro with 32 GB of memory and macOS 26.7.5
 - **Memory:** The physical footprint that the command `footprint` reports
-- **In the menu bar:** No session is active, and the settings contain no rules.
+- **In the menu bar:** No session is active, the settings contain no rules, and the display sleeps.
 
 </details>
 
