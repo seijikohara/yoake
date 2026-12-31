@@ -242,8 +242,10 @@ mod tests {
             reason: EndReason::Stopped,
             afterwards: Afterwards::Nothing,
         });
-        assert_eq!(hours(&[session.clone()], 0), 2 + 5);
-        assert_eq!(hours(&[session.clone()], 5), 5);
+        let alone = [session];
+        assert_eq!(hours(&alone, 0), 2 + 5);
+        assert_eq!(hours(&alone, 5), 5);
+        let [session] = alone;
         // A rule ends at the start of the sleep, and starts again after it.
         let entries = [rule(2, 3), session, rule(10, 12)];
         assert_eq!(hours(&entries, 0), 2 + 5);
