@@ -302,10 +302,15 @@ Each line shows the end or the condition, the kind, the result, the length, and 
 | **Session: ended to protect the battery** | A [limit of the battery](#protect-the-battery) ended the session |
 | **Rule: completed** | The condition of the rule became false |
 | **Rule: stopped** | You clicked **Stop**, or you changed, turned off, or removed the rule |
+| **Rule: interrupted by sleep** | The Mac slept while the rule was active. If the condition is still true after the sleep, the next entry starts. |
 | **Rule: ended to protect the battery** | A [limit of the battery](#protect-the-battery) ended the effect of the rule |
 
-The total is the time in the last 7 days in which a listed session or a listed rule applied.
+The total is the time in the last 7 days in which a listed session or a listed rule applied, without the sleep of the Mac.
 The time of several entries at once counts only once. The total does not contain the current session or an active rule.
+
+- **Sleep during a session:** The session stays one entry, and its length contains the sleep. Only the total excludes the sleep.
+- **Sleep during a rule:** The entry ends at the start of the sleep. The list omits an entry of less than one minute before a sleep, because a closed Mac can work for short times.
+- **Many sleeps:** For a session with more than 20 sleeps, the total also excludes the shortest times between the sleeps.
 
 To delete all entries, click **Clear history** and confirm the question. You cannot restore them.
 The history exists only on your Mac.

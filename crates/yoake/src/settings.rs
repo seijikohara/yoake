@@ -23,9 +23,9 @@ const REQUIRED_FIELDS_OF_RULE: [&str; 2] = ["id", "condition"];
 /// The largest number of sessions in the history, and also of periods of rules. A
 /// rule that often becomes active must not remove the sessions.
 ///
-/// An entry needs about 250 bytes in the memory and in the file. A complete history
-/// needs about 125 kB, which is less than 1% of the memory of the app. The app writes
-/// the complete history after each period.
+/// An entry needs about 250 bytes in the memory and in the file, and a session needs up
+/// to 1 kB more for the times in which the Mac slept. A complete history needs between
+/// 125 kB and 400 kB. The app writes the complete history after each period.
 const ENTRIES_OF_EACH_KIND: usize = 250;
 
 /// The lengths of the sessions that the user can start with one click, in
@@ -248,7 +248,9 @@ fn save_text(key: &str, text: &str) {
 mod tests {
     use jiff::SignedDuration;
     use serde_json::json;
-    use yoake_core::{Condition, EndReason, Objection, Session, Until, WorkingRule};
+    use yoake_core::{
+        Condition, EndReason, MOST_SLEEPS, Objection, Session, Sleep, Until, WorkingRule,
+    };
 
     use super::*;
 
@@ -399,6 +401,10 @@ mod tests {
     #[test]
     fn the_unfinished_work_stays_readable() {
         let started_at = crate::fixtures::now().timestamp();
+        let sleep = Sleep {
+            started_at,
+            ended_at: started_at + SignedDuration::from_mins(5),
+        };
         let unfinished = Unfinished {
             session: Some(Session {
                 until: Until::Time(started_at + SignedDuration::from_hours(1)),
@@ -406,6 +412,7 @@ mod tests {
                 afterwards: Afterwards::Sleep,
                 started_at,
                 deadline: Some(SignedDuration::from_hours(9)),
+                sleeps: vec![sleep],
             }),
             rules: vec![WorkingRule {
                 id: 1,
@@ -437,8 +444,20 @@ mod tests {
             add_to_history(&mut history, session.clone());
         }
         assert_eq!(history.len(), 2 * ENTRIES_OF_EACH_KIND);
-        let size = serde_json::to_string(&history).unwrap().len();
-        assert!(size < 150_000, "{size} bytes");
+        let size = |history: &Vec<Entry>| serde_json::to_string(history).unwrap().len();
+        let without_sleep = size(&history);
+        assert!(without_sleep < 150_000, "{without_sleep} bytes");
+        for entry in &mut history {
+            if let Entry::Session(record) = entry {
+                let sleep = Sleep {
+                    started_at: record.started_at,
+                    ended_at: record.ended_at,
+                };
+                record.sleeps = vec![sleep; MOST_SLEEPS];
+            }
+        }
+        let with_sleep = size(&history);
+        assert!(with_sleep < 400_000, "{with_sleep} bytes");
     }
 
     #[test]

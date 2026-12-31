@@ -168,6 +168,7 @@ impl Output<'_> {
                     afterwards: Afterwards::Nothing,
                     started_at: now - SignedDuration::from_mins(20),
                     deadline: None,
+                    sleeps: Vec::new(),
                 }),
                 rules: Vec::new(),
                 seen_at: now,

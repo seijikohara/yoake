@@ -374,6 +374,7 @@ impl Awake {
             afterwards,
             started_at: self.system.now().timestamp(),
             deadline: length.map(|length| self.system.uptime() + length),
+            sleeps: Vec::new(),
         });
         self.remember(replaced.map(Entry::Session));
         self.retry(cx);
@@ -745,6 +746,7 @@ pub const fn describe_end(reason: EndReason) -> &'static str {
         EndReason::Replaced => "replaced by another session",
         EndReason::Battery(_) => "ended to protect the battery",
         EndReason::Quit => "ended with Yoake",
+        EndReason::Slept => "interrupted by sleep",
     }
 }
 
@@ -762,6 +764,7 @@ fn observe(system: &mut dyn System) -> Observation {
     Observation {
         now: system.now(),
         uptime: system.uptime(),
+        sleep_time: system.sleep_time(),
         power: system.power(),
         processes: system.processes(),
         apps: system.apps(),
@@ -1080,6 +1083,46 @@ mod tests {
             assert_eq!(entry.reason(), EndReason::Completed);
             let length = entry.ended_at().duration_since(entry.started_at());
             assert_eq!(length, SignedDuration::from_mins(20));
+        });
+    }
+
+    #[gpui::test]
+    fn the_history_does_not_count_the_sleep_of_the_mac(cx: &mut TestAppContext) {
+        let settings = Settings {
+            rules: vec![display_rule()],
+            ..Settings::default()
+        };
+        let (mac, awake) = open(settings, cx);
+        awake.update(cx, Awake::clear_history);
+        awake.update(cx, |awake, cx| awake.start_for(None, cx));
+        let started_at = mac.now().timestamp();
+        mac.advance(SignedDuration::from_mins(20));
+        // macOS reports a change before each sleep and after it.
+        mac.report_change();
+        cx.run_until_parked();
+        mac.sleep_for(SignedDuration::from_hours(8));
+        cx.run_until_parked();
+        assert!(awake.read_with(cx, |awake, _| awake.is_awake()));
+        mac.advance(SignedDuration::from_mins(10));
+        mac.connect_displays(0);
+        cx.run_until_parked();
+        awake.update(cx, Awake::stop);
+        awake.read_with(cx, |awake, _| {
+            let entries = awake.history().iter();
+            let entries: Vec<_> = entries
+                .map(|entry| {
+                    let length = entry.ended_at().duration_since(entry.started_at());
+                    (describe_end(entry.reason()), length.as_mins())
+                })
+                .collect();
+            let expected = [
+                ("stopped", 8 * 60 + 30),
+                ("completed", 10),
+                ("interrupted by sleep", 20),
+            ];
+            assert_eq!(entries, expected);
+            let total = yoake_core::time_awake(awake.history(), started_at, mac.now().timestamp());
+            assert_eq!(total, SignedDuration::from_mins(30));
         });
     }
 

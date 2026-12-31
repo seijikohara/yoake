@@ -317,6 +317,7 @@ mod tests {
         Observation {
             now: january(5, 12, 0),
             uptime: SignedDuration::ZERO,
+            sleep_time: SignedDuration::ZERO,
             power: Power {
                 source: PowerSource::Battery,
                 charge: None,

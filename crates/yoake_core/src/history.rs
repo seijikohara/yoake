@@ -1,5 +1,7 @@
 //! The periods in which the app kept the Mac awake.
 
+use std::iter;
+
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +49,19 @@ impl Entry {
             Self::Session(record) => record.ended_at,
             Self::Rule(record) => record.ended_at,
         }
+    }
+
+    /// Returns the parts of the period in which the Mac did not sleep. A part can be
+    /// empty.
+    fn awake_parts(&self) -> impl Iterator<Item = (Timestamp, Timestamp)> {
+        let sleeps = match self {
+            Self::Session(record) => &record.sleeps[..],
+            // The period of a rule ends when the Mac sleeps.
+            Self::Rule(_) => &[],
+        };
+        let starts = iter::once(self.started_at()).chain(sleeps.iter().map(|sleep| sleep.ended_at));
+        let ends = sleeps.iter().map(|sleep| sleep.started_at);
+        starts.zip(ends.chain(iter::once(self.ended_at())))
     }
 
     /// Returns the reason for the end.
@@ -98,6 +113,7 @@ impl Unfinished {
                 until: session.until.clone(),
                 started_at: session.started_at,
                 ended_at: self.seen_at.max(session.started_at),
+                sleeps: session.sleeps.clone(),
                 reason: EndReason::Quit,
                 afterwards: Afterwards::Nothing,
             })
@@ -114,14 +130,15 @@ impl Unfinished {
     }
 }
 
-/// Returns the time from `start` to `end` in which at least one period applied. The
-/// time of two periods at once counts only once.
+/// Returns the time from `start` to `end` in which at least one period applied and the
+/// Mac did not sleep. The time of two periods at once counts only once.
 ///
 /// A period can end after the current time if the clock was wrong.
 pub fn time_awake(entries: &[Entry], start: Timestamp, end: Timestamp) -> SignedDuration {
     let mut periods: Vec<_> = entries
         .iter()
-        .map(|entry| (entry.started_at(), entry.ended_at().min(end)))
+        .flat_map(Entry::awake_parts)
+        .map(|(started_at, ended_at)| (started_at, ended_at.min(end)))
         .collect();
     periods.sort();
     let mut counted_until = start;
@@ -139,7 +156,7 @@ pub fn time_awake(entries: &[Entry], start: Timestamp, end: Timestamp) -> Signed
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Screen, Until};
+    use crate::{Screen, Sleep, Until};
 
     /// Returns a period that starts and ends some hours after 1970.
     fn rule(start: i64, end: i64) -> Entry {
@@ -160,6 +177,10 @@ mod tests {
     #[test]
     fn unfinished_periods_end_with_the_app() {
         let at = |hour| Timestamp::UNIX_EPOCH + SignedDuration::from_hours(hour);
+        let sleep = Sleep {
+            started_at: at(3),
+            ended_at: at(4),
+        };
         let unfinished = Unfinished {
             session: Some(Session {
                 until: Until::Stopped,
@@ -167,6 +188,7 @@ mod tests {
                 afterwards: Afterwards::Sleep,
                 started_at: at(3),
                 deadline: None,
+                sleeps: vec![sleep],
             }),
             rules: vec![WorkingRule {
                 id: 1,
@@ -180,6 +202,7 @@ mod tests {
             panic!("expected a session and a rule, but got {entries:?}");
         };
         assert_eq!((session.started_at, session.ended_at), (at(3), at(5)));
+        assert_eq!(session.sleeps, [sleep]);
         assert_eq!(session.reason, EndReason::Quit);
         assert_eq!(session.afterwards, Afterwards::Nothing);
         assert_eq!((rule.started_at, rule.ended_at), (at(1), at(5)));
@@ -202,6 +225,28 @@ mod tests {
         assert_eq!(hours(&entries, 21), 1);
         assert_eq!(hours(&entries, 30), 0);
         assert_eq!(hours(&[rule(1, 2), rule(2, 3)], 0), 2);
+    }
+
+    #[test]
+    fn the_total_does_not_contain_the_sleep_in_a_session() {
+        let at = |hour| Timestamp::UNIX_EPOCH + SignedDuration::from_hours(hour);
+        let sleep = |start, end| Sleep {
+            started_at: at(start),
+            ended_at: at(end),
+        };
+        let session = Entry::Session(Record {
+            until: Until::Stopped,
+            started_at: at(1),
+            ended_at: at(20),
+            sleeps: vec![sleep(3, 10), sleep(15, 20)],
+            reason: EndReason::Stopped,
+            afterwards: Afterwards::Nothing,
+        });
+        assert_eq!(hours(&[session.clone()], 0), 2 + 5);
+        assert_eq!(hours(&[session.clone()], 5), 5);
+        // A rule ends at the start of the sleep, and starts again after it.
+        let entries = [rule(2, 3), session, rule(10, 12)];
+        assert_eq!(hours(&entries, 0), 2 + 5);
     }
 
     #[test]

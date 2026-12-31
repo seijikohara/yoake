@@ -22,6 +22,7 @@ use crate::{
 pub struct MacState {
     pub now: ZonedDateTime,
     pub uptime: SignedDuration,
+    pub sleep_time: SignedDuration,
     pub power: Power,
     pub processes: Vec<Process>,
     pub apps: Vec<RunningApp>,
@@ -77,6 +78,10 @@ impl System for FakeMac {
 
     fn uptime(&self) -> SignedDuration {
         self.0.borrow().uptime
+    }
+
+    fn sleep_time(&self) -> SignedDuration {
+        self.0.borrow().sleep_time
     }
 
     fn power(&self) -> Power {
@@ -147,6 +152,7 @@ impl FakeMac {
         let state = MacState {
             now: now(),
             uptime: SignedDuration::from_hours(30),
+            sleep_time: SignedDuration::from_hours(12),
             power: Power {
                 source: PowerSource::Adapter,
                 charge: Some(86),
@@ -184,6 +190,7 @@ impl FakeMac {
     /// Lets the Mac sleep for some time. The app learns that the Mac works again.
     pub fn sleep_for(&self, duration: SignedDuration) {
         self.advance(duration);
+        self.0.borrow_mut().sleep_time += duration;
         self.report_change();
     }
 
@@ -409,6 +416,7 @@ pub fn sessions() -> Vec<Record> {
             until,
             started_at: ago(start),
             ended_at: ago(start - length),
+            sleeps: Vec::new(),
             reason,
             afterwards,
         };

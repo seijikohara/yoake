@@ -26,4 +26,4 @@ pub use load::Load;
 pub use process::{App, Place, Process, ProcessId, RunningApp, SUDO, suggestions};
 pub use request::{Request, RequestError, StartRequest, UntilRequest};
 pub use rule::{Condition, Days, Rule, Schedule};
-pub use session::{Afterwards, Screen, Session, Until};
+pub use session::{Afterwards, MOST_SLEEPS, Screen, Session, Sleep, Until};

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Afterwards, App, BatteryGuard, Condition, Load, Objection, Power, Process, ProcessId, Rule,
-    RuleRecord, RunningApp, Screen, Session, Unfinished, Until, load::RecentLoads,
+    RuleRecord, RunningApp, Screen, Session, Sleep, Unfinished, Until, load::RecentLoads,
 };
 
 /// The state of the Mac at one point in time.
@@ -18,6 +18,8 @@ pub struct Observation {
     /// The time since the start of the Mac, including its sleep. A change of the
     /// clock has no effect on it.
     pub uptime: SignedDuration,
+    /// The time that the Mac slept since its start.
+    pub sleep_time: SignedDuration,
     /// The power supply.
     pub power: Power,
     /// The processes of the user.
@@ -69,6 +71,8 @@ pub struct Keeper {
     stopped_rules: Vec<u32>,
     /// The power supply in the last observation.
     power: Option<Power>,
+    /// The sleep time in the last observation.
+    sleep_time: Option<SignedDuration>,
     /// The objections that existed at the start of the session. The guard ignores
     /// the session because of each of them until the objection ends.
     ignored_objections: Vec<Objection>,
@@ -96,12 +100,30 @@ pub struct WorkingRule {
     pub started_at: Timestamp,
 }
 
+impl WorkingRule {
+    fn end(self, now: Timestamp, reason: EndReason) -> RuleRecord {
+        RuleRecord {
+            condition: self.condition,
+            started_at: self.started_at,
+            // The clock can show an earlier time after a correction.
+            ended_at: now.max(self.started_at),
+            reason,
+        }
+    }
+}
+
 /// The time with a low load after which [`Condition::Busy`] becomes false. Most
 /// work has short pauses, for example while it waits for the disk.
 const BUSY_PAUSE: SignedDuration = SignedDuration::from_secs(60);
 /// The longest time between two observations of a Mac that is awake. The Mac
 /// slept during a longer time.
 const LONGEST_INTERVAL: SignedDuration = SignedDuration::from_secs(60);
+/// The shortest sleep that the history contains. The clocks for the sleep differ by
+/// some microseconds without a sleep.
+const SHORTEST_SLEEP: SignedDuration = SignedDuration::from_secs(1);
+/// The shortest period of a rule before a sleep that the history contains. A closed Mac
+/// can work many times for a short time, and each time would remove an older period.
+const SHORTEST_PERIOD_BEFORE_SLEEP: SignedDuration = SignedDuration::from_secs(60);
 
 /// Measures how long the load of the Mac has been low.
 #[derive(Clone, Debug, Default)]
@@ -177,6 +199,9 @@ pub struct Record {
     pub started_at: Timestamp,
     /// The time when the session ended.
     pub ended_at: Timestamp,
+    /// The times in the session in which the Mac slept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sleeps: Vec<Sleep>,
     /// The reason for the end.
     pub reason: EndReason,
     /// What happens after the session. The value is [`Afterwards::Nothing`] if
@@ -198,6 +223,8 @@ pub enum EndReason {
     Battery(Objection),
     /// The app ended.
     Quit,
+    /// The Mac slept. Only the period of a rule ends for this reason.
+    Slept,
 }
 
 impl Keeper {
@@ -287,6 +314,7 @@ impl Keeper {
         if let Some(session) = &mut self.state.session {
             session.follow_clock(now, observation.uptime);
         }
+        self.observe_sleep(observation);
         let last_observation = self.quiet_time.observed_at;
         let end = self.end_of_session(observation);
         if end == Some(EndReason::Completed)
@@ -312,6 +340,33 @@ impl Keeper {
             events.push(Event::HeldBack(objection));
         }
         events
+    }
+
+    /// Excludes the sleep since the last observation from the session, and ends the
+    /// periods of the rules at its start. An active rule then starts another period.
+    ///
+    /// The app observes the Mac immediately after each sleep, so the sleep ended now.
+    fn observe_sleep(&mut self, observation: &Observation) {
+        let last = self.sleep_time.replace(observation.sleep_time);
+        let Some(length) = last
+            .map(|last| observation.sleep_time - last)
+            .filter(|length| *length >= SHORTEST_SLEEP)
+        else {
+            return;
+        };
+        let now = observation.now.timestamp();
+        let sleep = Sleep {
+            started_at: now - length,
+            ended_at: now,
+        };
+        if let Some(session) = &mut self.state.session {
+            session.add_sleep(sleep);
+        }
+        let ended = self.working_rules.drain(..);
+        let ended = ended.map(|working| working.end(sleep.started_at, EndReason::Slept));
+        self.ended_rules.extend(ended.filter(|record| {
+            record.ended_at.duration_since(record.started_at) >= SHORTEST_PERIOD_BEFORE_SLEEP
+        }));
     }
 
     /// Returns what keeps the Mac awake now, or `None` if the app has no work.
@@ -408,6 +463,7 @@ impl Keeper {
             started_at: session.started_at,
             // The clock can show an earlier time after a correction.
             ended_at: now.max(session.started_at),
+            sleeps: session.sleeps,
             reason,
             afterwards: if reason == EndReason::Completed {
                 session.afterwards
@@ -464,13 +520,7 @@ impl Keeper {
                     .filter(|_| state.active_rules.contains(&working.id))
                     .map_or(EndReason::Completed, EndReason::Battery)
             };
-            RuleRecord {
-                condition: working.condition,
-                started_at: working.started_at,
-                // The clock can show an earlier time after a correction.
-                ended_at: now.max(working.started_at),
-                reason,
-            }
+            working.end(now, reason)
         }));
         for rule in self.rules.iter().filter(|rule| works(rule.id)) {
             if !self
@@ -530,7 +580,7 @@ mod tests {
     use jiff::{ToSpan as _, civil::date, tz::TimeZone};
 
     use super::*;
-    use crate::{Place, PowerSource};
+    use crate::{Place, PowerSource, session::MOST_SLEEPS};
 
     const RULE: u32 = 7;
     const LOW: Event = Event::HeldBack(Objection::LowCharge(20));
@@ -558,6 +608,7 @@ mod tests {
                 observation: Observation {
                     now: now.to_zoned_datetime(TimeZone::UTC).unwrap(),
                     uptime: SignedDuration::from_hours(5),
+                    sleep_time: SignedDuration::from_hours(1),
                     power: Power {
                         source: PowerSource::Battery,
                         charge: Some(80),
@@ -583,6 +634,7 @@ mod tests {
                 afterwards: Afterwards::Sleep,
                 started_at,
                 deadline: None,
+                sleeps: Vec::new(),
             })
         }
 
@@ -608,6 +660,12 @@ mod tests {
             self.observation.now = &self.observation.now + seconds.seconds();
             self.observation.uptime += SignedDuration::from_secs(seconds);
             self.observe()
+        }
+
+        /// Observes the Mac after it slept for some seconds.
+        fn after_sleep(&mut self, seconds: i64) -> Vec<Event> {
+            self.observation.sleep_time += SignedDuration::from_secs(seconds);
+            self.after(seconds)
         }
 
         /// Observes the Mac every 5 seconds with the same load. Returns the
@@ -717,6 +775,7 @@ mod tests {
             until,
             started_at,
             ended_at: started_at + 60.seconds(),
+            sleeps: Vec::new(),
             reason: EndReason::Completed,
             afterwards: Afterwards::Sleep,
         };
@@ -1298,6 +1357,86 @@ mod tests {
         assert_eq!(ended_rules(&mut mac), [(20, EndReason::Stopped)]);
         mac.after(5);
         assert_eq!(ended_rules(&mut mac), []);
+    }
+
+    #[test]
+    fn the_sleep_of_the_mac_divides_the_period_of_a_rule() {
+        let mut mac = Mac::new(vec![display_rule()]);
+        mac.displays(1).after(5);
+        mac.after(3_600);
+        assert_eq!(ended_rules(&mut mac), [], "the Mac did not sleep");
+        // The app observes the Mac 10 seconds after the last observation, and again
+        // after 8 hours of sleep.
+        mac.observation.now = &mac.observation.now + 10.seconds();
+        assert_eq!(mac.after_sleep(8 * 3_600), []);
+        assert_eq!(ended_rules(&mut mac), [(3_610, EndReason::Slept)]);
+        let working = mac.keeper.unfinished(mac.now()).unwrap().rules;
+        assert_eq!(working[0].started_at, mac.now());
+        assert_eq!(mac.demand(), Some(Screen::StaysOn));
+        mac.after(60);
+        mac.displays(0).after(5);
+        assert_eq!(ended_rules(&mut mac), [(65, EndReason::Completed)]);
+
+        // The condition can become false during the sleep.
+        mac.displays(1).after(5);
+        mac.after(60);
+        assert_eq!(mac.displays(0).after_sleep(600), [Event::RuleEnded(RULE)]);
+        assert_eq!(ended_rules(&mut mac), [(60, EndReason::Slept)]);
+
+        // A closed Mac works for a short time between two sleeps.
+        mac.displays(1).after(5);
+        mac.after(59);
+        mac.after_sleep(600);
+        assert_eq!(ended_rules(&mut mac), []);
+    }
+
+    #[test]
+    fn a_session_contains_the_sleep_of_the_mac() {
+        let mut mac = Mac::new(Vec::new());
+        mac.observe();
+        mac.start_for(SignedDuration::from_hours(10));
+        mac.after(600);
+        let sleep = Sleep {
+            started_at: mac.now(),
+            ended_at: mac.now() + 3_600.seconds(),
+        };
+        assert_eq!(mac.after_sleep(3_600), []);
+        // The times of the session move with the clock.
+        mac.change_clock(SignedDuration::from_hours(1));
+        mac.after(600);
+        let record = mac.stop().unwrap();
+        let sleep = Sleep {
+            started_at: sleep.started_at + 3_600.seconds(),
+            ended_at: sleep.ended_at + 3_600.seconds(),
+        };
+        assert_eq!(record.sleeps, [sleep]);
+        let length = record.ended_at.duration_since(record.started_at);
+        assert_eq!(length.as_secs(), 600 + 3_600 + 600);
+        // The sleep before a session does not count.
+        mac.start(Until::Stopped);
+        mac.after(5);
+        assert_eq!(mac.stop().unwrap().sleeps, []);
+    }
+
+    #[test]
+    fn a_long_session_joins_the_sleeps_with_the_shortest_pause() {
+        let mut mac = Mac::new(Vec::new());
+        mac.observe();
+        mac.start(Until::Stopped);
+        let started_at = mac.now();
+        for index in 0..=MOST_SLEEPS {
+            // macOS works for a short time in the third pause.
+            mac.after(if index == 3 { 30 } else { 600 });
+            mac.after_sleep(3_600);
+        }
+        let sleeps = mac.stop().unwrap().sleeps;
+        assert_eq!(sleeps.len(), MOST_SLEEPS);
+        assert_eq!(
+            sleeps[2].started_at,
+            started_at + (3 * 600 + 2 * 3_600).seconds()
+        );
+        let length = sleeps[2].ended_at.duration_since(sleeps[2].started_at);
+        assert_eq!(length.as_secs(), 2 * 3_600 + 30);
     }
 
     #[test]

@@ -33,6 +33,8 @@ pub trait System {
     fn now(&self) -> ZonedDateTime;
     /// Returns the time since the start of the Mac, including its sleep.
     fn uptime(&self) -> SignedDuration;
+    /// Returns the time that the Mac slept since its start.
+    fn sleep_time(&self) -> SignedDuration;
     fn power(&self) -> Power;
     fn processes(&self) -> Vec<Process>;
     fn apps(&self) -> Vec<RunningApp>;
@@ -65,6 +67,10 @@ impl System for ThisMac {
 
     fn uptime(&self) -> SignedDuration {
         yoake_macos::uptime()
+    }
+
+    fn sleep_time(&self) -> SignedDuration {
+        yoake_macos::sleep_time()
     }
 
     fn power(&self) -> Power {
