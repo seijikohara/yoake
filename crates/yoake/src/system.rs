@@ -5,7 +5,7 @@
 use std::{any::Any, rc::Rc};
 
 use jiff::{SignedDuration, ZonedDateTime};
-use yoake_core::{Assertion, Power, Process, RunningApp, Screen};
+use yoake_core::{Assertion, Load, Power, Process, RunningApp, Screen};
 use yoake_macos::{
     AppIcon, Error, LoadMeter, SleepBlock, SleepTimers, follow_apps, follow_displays, follow_power,
     follow_sleep,
@@ -33,13 +33,15 @@ pub trait System {
     fn now(&self) -> ZonedDateTime;
     /// Returns the time since the start of the Mac, including its sleep.
     fn uptime(&self) -> SignedDuration;
+    /// Returns the time that the Mac slept since its start.
+    fn sleep_time(&self) -> SignedDuration;
     fn power(&self) -> Power;
     fn processes(&self) -> Vec<Process>;
     fn apps(&self) -> Vec<RunningApp>;
     fn external_displays(&self) -> usize;
-    /// Returns the load of the processors since the last result, or `None` if the
-    /// time is too short for a measurement.
-    fn load(&mut self) -> Option<f32>;
+    /// Returns the load since the last result, or `None` if the time is too short
+    /// for a measurement.
+    fn load(&mut self) -> Option<Load>;
     fn assertions(&self) -> Vec<Assertion>;
     fn sleep_timers(&self) -> SleepTimers;
     /// Keeps the Mac awake until the caller drops the value.
@@ -67,6 +69,10 @@ impl System for ThisMac {
         yoake_macos::uptime()
     }
 
+    fn sleep_time(&self) -> SignedDuration {
+        yoake_macos::sleep_time()
+    }
+
     fn power(&self) -> Power {
         yoake_macos::power()
     }
@@ -83,7 +89,7 @@ impl System for ThisMac {
         yoake_macos::external_displays()
     }
 
-    fn load(&mut self) -> Option<f32> {
+    fn load(&mut self) -> Option<Load> {
         self.load.sample()
     }
 

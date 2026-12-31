@@ -1,6 +1,9 @@
 //! The running apps and their icons.
 
-use std::{fmt, path::Path};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use objc2::{MainThreadMarker, rc::autoreleasepool};
 use objc2_app_kit::{
@@ -13,12 +16,17 @@ use objc2_core_graphics::{
     CGInterpolationQuality, kCGColorSpaceSRGB,
 };
 use objc2_foundation::NSString;
-use yoake_core::{App, RunningApp};
+use yoake_core::{App, Place, RunningApp};
 
-use crate::{notification, process::app_path};
+use crate::{
+    notification,
+    process::{app_path, outer_app},
+};
 
 const BYTES_PER_PIXEL: usize = 4;
 const BITS_PER_COMPONENT: usize = 8;
+/// The folders that contain only parts of macOS.
+const MACOS_FOLDERS: [&str; 3] = ["/System", "/Library/Apple", "/usr"];
 
 /// The icon of an app.
 #[derive(Clone, PartialEq, Eq)]
@@ -51,10 +59,10 @@ pub fn running_apps() -> Vec<RunningApp> {
         .filter(|app| app.processIdentifier() != own_process)
         .filter_map(|app| describe(&app))
         .collect();
-    apps.sort_by_cached_key(|RunningApp { app, is_in_dock }| {
-        (app.name.to_lowercase(), app.identifier.clone(), !is_in_dock)
+    apps.sort_by_cached_key(|RunningApp { app, place }| {
+        (app.name.to_lowercase(), app.identifier.clone(), *place)
     });
-    // An app can run more than once. The process with an icon is the first.
+    // An app can run more than once. The most visible process is the first.
     apps.dedup_by(|next, first| next.app == first.app);
     apps
 }
@@ -62,13 +70,36 @@ pub fn running_apps() -> Vec<RunningApp> {
 /// Returns `None` for an app without a bundle identifier, which no rule can find
 /// again.
 fn describe(app: &NSRunningApplication) -> Option<RunningApp> {
+    let bundle = app.bundleURL().and_then(|url| url.path());
+    let bundle = bundle.map(|path| PathBuf::from(path.to_string()));
     Some(RunningApp {
         app: App {
             identifier: app.bundleIdentifier()?.to_string(),
             name: app.localizedName()?.to_string(),
         },
-        is_in_dock: app.activationPolicy() == NSApplicationActivationPolicy::Regular,
+        place: place(app.activationPolicy(), bundle.as_deref()),
     })
+}
+
+/// Returns where the user finds an app with a bundle at a path.
+///
+/// macOS does not tell which apps have an icon in the menu bar. The result for an
+/// app of another developer is therefore [`Place::MenuBar`] although the app can
+/// work without an icon.
+fn place(policy: NSApplicationActivationPolicy, bundle: Option<&Path>) -> Place {
+    let is_visible = || {
+        bundle.is_some_and(|bundle| {
+            let belongs_to_macos = MACOS_FOLDERS
+                .iter()
+                .any(|folder| bundle.starts_with(folder));
+            !belongs_to_macos && outer_app(bundle).is_none()
+        })
+    };
+    match policy {
+        NSApplicationActivationPolicy::Regular => Place::Dock,
+        NSApplicationActivationPolicy::Accessory if is_visible() => Place::MenuBar,
+        _ => Place::Background,
+    }
 }
 
 /// Calls `on_change` on the main thread after an app starts or quits, until the
@@ -191,16 +222,52 @@ mod tests {
     #[test]
     fn lists_each_app_once() {
         let apps = running_apps();
-        let icons = |identifier: &str| -> Vec<bool> {
+        let places = |identifier: &str| -> Vec<Place> {
             apps.iter()
                 .filter(|running| running.app.identifier == identifier)
-                .map(|running| running.is_in_dock)
+                .map(|running| running.place)
                 .collect()
         };
-        assert_eq!(icons("com.apple.finder"), [true]);
+        assert_eq!(places("com.apple.finder"), [Place::Dock]);
         // The Dock is an app without an icon.
-        assert_eq!(icons("com.apple.dock"), [false]);
+        assert_eq!(places("com.apple.dock"), [Place::Background]);
         assert!(apps.is_sorted_by_key(|running| running.app.name.to_lowercase()));
+    }
+
+    #[test]
+    fn an_app_without_an_icon_in_the_dock_can_be_in_the_menu_bar() {
+        const ACCESSORY: NSApplicationActivationPolicy = NSApplicationActivationPolicy::Accessory;
+        for (policy, bundle, expected) in [
+            (ACCESSORY, "/Applications/A.app", Place::MenuBar),
+            (ACCESSORY, "/Users/me/Applications/A.app", Place::MenuBar),
+            (
+                NSApplicationActivationPolicy::Regular,
+                "/System/Library/CoreServices/Finder.app",
+                Place::Dock,
+            ),
+            // Parts of macOS.
+            (
+                ACCESSORY,
+                "/System/Library/CoreServices/Dock.app",
+                Place::Background,
+            ),
+            (ACCESSORY, "/usr/libexec/A.app", Place::Background),
+            (ACCESSORY, "/Library/Apple/System/A.app", Place::Background),
+            // A helper of another app, and a program without a user interface.
+            (
+                ACCESSORY,
+                "/Applications/A.app/Contents/B.app",
+                Place::Background,
+            ),
+            (
+                NSApplicationActivationPolicy::Prohibited,
+                "/Applications/A.app",
+                Place::Background,
+            ),
+        ] {
+            assert_eq!(place(policy, Some(Path::new(bundle))), expected, "{bundle}");
+        }
+        assert_eq!(place(ACCESSORY, None), Place::Background);
     }
 
     #[test]

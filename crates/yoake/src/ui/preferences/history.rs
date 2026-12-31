@@ -1,28 +1,18 @@
-//! The ended sessions.
+//! The ended sessions and the ended periods of rules.
 
 use gpui::{Context, Div, FontWeight, PromptLevel, Window, div, prelude::*, px, relative};
-use jiff::{SignedDuration, Timestamp, ZonedDateTime, tz::TimeZone};
-use yoake_core::{Afterwards, Record, clock, duration};
+use jiff::{SignedDuration, ZonedDateTime, tz::TimeZone};
+use yoake_core::{Afterwards, Entry, clock, duration, time_awake};
 
 use super::Preferences;
 use crate::{
-    awake::{describe, describe_end},
+    awake::{describe_end, describe_entry},
     theme::{Theme, tabular_digits},
     ui::components::{Button, note, surface},
 };
 
 /// The period of the total.
 const WEEK: SignedDuration = SignedDuration::from_hours(7 * 24);
-
-/// Returns the time of all sessions in the week before `now`.
-fn total_of_week(history: &[Record], now: Timestamp) -> SignedDuration {
-    let start = now - WEEK;
-    history
-        .iter()
-        .map(|record| record.ended_at.duration_since(record.started_at.max(start)))
-        .filter(SignedDuration::is_positive)
-        .sum()
-}
 
 /// Returns a start such as "Today 19:48" or "Mon, Dec 28 19:48".
 fn describe_start(start: &ZonedDateTime, now: &ZonedDateTime) -> String {
@@ -44,15 +34,17 @@ impl Preferences {
         let now = &awake.observation().now;
         let page = div().flex().flex_col().gap_4().px_6().py_4();
         if history.is_empty() {
-            return page.px_8().gap_0().child("No sessions yet").child(note(
-                "Click the sun in the menu bar to start one. It appears here after its end.",
+            return page.px_8().gap_0().child("No history yet").child(note(
+                "A session appears here after its end, and also the time in which a rule kept \
+                 this Mac awake.",
                 theme,
             ));
         }
-        let total = duration(total_of_week(history, now.timestamp()));
+        let end = now.timestamp();
+        let total = duration(time_awake(history, end - WEEK, end));
         let last = history.len() - 1;
-        let records = history.iter().enumerate().map(|(index, record)| {
-            line(record, now, theme).when(index < last, |this| {
+        let entries = history.iter().enumerate().map(|(index, entry)| {
+            line(entry, now, theme).when(index < last, |this| {
                 this.border_b_1().border_color(theme.border)
             })
         });
@@ -72,14 +64,14 @@ impl Preferences {
                                 .font_features(tabular_digits())
                                 .child(total),
                         )
-                        .child(note("Length of all sessions in the last 7 days", theme)),
+                        .child(note("Sessions and rules in the last 7 days", theme)),
                 )
                 .child(
                     Button::new("clear-history", "Clear history")
                         .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
                 ),
         )
-        .child(surface(theme).children(records))
+        .child(surface(theme).children(entries))
     }
 
     fn clear(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -102,12 +94,19 @@ impl Preferences {
     }
 }
 
-fn line(record: &Record, now: &ZonedDateTime, theme: &Theme) -> Div {
-    let start = record.started_at.to_zoned_datetime(TimeZone::system());
-    let end = match record.afterwards {
-        Afterwards::Nothing => describe_end(record.reason).to_owned(),
-        Afterwards::Sleep => format!("{}, then sleep", describe_end(record.reason)),
-    };
+/// Describes the kind of a period and the reason for its end.
+fn describe_result(entry: &Entry) -> String {
+    match entry {
+        Entry::Session(record) if record.afterwards == Afterwards::Sleep => {
+            format!("Session: {}, then sleep", describe_end(record.reason))
+        }
+        Entry::Session(record) => format!("Session: {}", describe_end(record.reason)),
+        Entry::Rule(record) => format!("Rule: {}", describe_end(record.reason)),
+    }
+}
+
+fn line(entry: &Entry, now: &ZonedDateTime, theme: &Theme) -> Div {
+    let start = entry.started_at().to_zoned_datetime(TimeZone::system());
     div()
         .flex()
         .items_center()
@@ -118,15 +117,17 @@ fn line(record: &Record, now: &ZonedDateTime, theme: &Theme) -> Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().truncate().child(describe(&record.until)))
-                .child(note(end, theme)),
+                .child(div().truncate().child(describe_entry(entry)))
+                .child(note(describe_result(entry), theme)),
         )
         .child(
             div()
                 .flex_none()
                 .text_right()
                 .font_features(tabular_digits())
-                .child(duration(record.ended_at.duration_since(record.started_at)))
+                .child(duration(
+                    entry.ended_at().duration_since(entry.started_at()),
+                ))
                 .child(note(describe_start(&start, now), theme)),
         )
 }
@@ -137,18 +138,18 @@ mod tests {
     use crate::fixtures;
 
     #[test]
-    fn the_total_contains_only_the_last_seven_days() {
-        let now = fixtures::now().timestamp();
-        let hours = SignedDuration::from_hours;
-        let record = |start: i64, length: i64| Record {
-            started_at: now - hours(start),
-            ended_at: now - hours(start - length),
-            ..fixtures::history().remove(0)
-        };
-        assert_eq!(total_of_week(&[], now), SignedDuration::ZERO);
-        // The second session started before the period, and the third ended before.
-        let history = [record(5, 2), record(170, 5), record(200, 10)];
-        assert_eq!(total_of_week(&history, now), hours(2 + 3));
+    fn a_line_shows_the_kind_and_the_result() {
+        let results: Vec<_> = fixtures::history().iter().map(describe_result).collect();
+        assert_eq!(
+            results,
+            [
+                "Session: completed",
+                "Rule: completed",
+                "Session: completed",
+                "Session: stopped",
+                "Session: completed, then sleep",
+            ]
+        );
     }
 
     #[test]

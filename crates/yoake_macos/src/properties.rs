@@ -16,6 +16,11 @@ pub(crate) fn number(properties: &Properties, key: &str) -> Option<i32> {
     read(properties, key, CFNumber::as_i32)
 }
 
+/// Reads a whole number that can need more than 32 bits.
+pub(crate) fn large_number(properties: &Properties, key: &str) -> Option<i64> {
+    read(properties, key, CFNumber::as_i64)
+}
+
 /// Reads a point in time.
 pub(crate) fn time(properties: &Properties, key: &str) -> Option<Timestamp> {
     read(properties, key, |date: &CFDate| {

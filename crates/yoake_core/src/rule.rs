@@ -37,7 +37,8 @@ pub enum Condition {
     /// An app runs.
     AppRuns(App),
     /// A process with this name runs, for example `cargo`. The name is the file
-    /// name of the executable or the first word of [`Process::title`].
+    /// name of the executable, the first word of [`Process::title`], or the name of
+    /// the interpreter that runs a script.
     ///
     /// [`Process::title`]: crate::Process::title
     CommandRuns(String),
@@ -185,16 +186,17 @@ impl Condition {
     pub fn is_met(&self, observation: &Observation) -> bool {
         match self {
             Self::AppRuns(app) => observation.has_app(app),
-            Self::CommandRuns(name) => observation
-                .processes
-                .iter()
-                .any(|process| process.name == *name || process.program() == *name),
+            Self::CommandRuns(name) => observation.processes.iter().any(|process| {
+                process.name == *name
+                    || process.program() == *name
+                    || process.interpreter_name().as_ref() == Some(name)
+            }),
             Self::PowerAdapter => observation.power.source == PowerSource::Adapter,
             Self::ExternalDisplay => observation.external_displays > 0,
             Self::Schedule(schedule) => schedule.contains(&observation.now),
             Self::Busy { percent } => observation
                 .load
-                .is_some_and(|load| load * 100. >= f32::from(*percent)),
+                .is_some_and(|load| load.processors * 100. >= f32::from(*percent)),
         }
     }
 
@@ -217,7 +219,7 @@ mod tests {
     use jiff::{SignedDuration, civil::DateTime, tz::TimeZone};
 
     use super::*;
-    use crate::{Power, Process, ProcessId};
+    use crate::{Load, Power, Process, ProcessId};
 
     const MONDAY: u8 = 0;
     const FRIDAY: u8 = 4;
@@ -315,6 +317,7 @@ mod tests {
         Observation {
             now: january(5, 12, 0),
             uptime: SignedDuration::ZERO,
+            sleep_time: SignedDuration::ZERO,
             power: Power {
                 source: PowerSource::Battery,
                 charge: None,
@@ -349,13 +352,42 @@ mod tests {
     }
 
     #[test]
+    fn a_script_also_has_the_name_of_its_interpreter() {
+        let script = "/x/site-packages/ansible/cli/playbook.py";
+        let framework = "/x/Python.app/Contents/MacOS/Python";
+        for (interpreter, name) in [(framework, "python"), ("python3", "python3")] {
+            let mut observation = observation();
+            observation.processes = vec![Process {
+                id: ProcessId {
+                    number: 1,
+                    started_at: 0,
+                },
+                parent: 0,
+                name: "Python".to_owned(),
+                arguments: vec![interpreter.to_owned(), script.to_owned()],
+                folder: None,
+                is_in_terminal: false,
+            }];
+            let runs = |name: &str| Condition::CommandRuns(name.to_owned()).is_met(&observation);
+            assert!(runs(name), "{name}");
+            assert!(runs("playbook"));
+            assert!(!runs("ansible"));
+            assert_eq!(observation.processes[0].title(), "playbook");
+        }
+    }
+
+    #[test]
     fn the_load_includes_the_limit() {
+        let load = |processors| Load {
+            processors,
+            ..Load::default()
+        };
         let mut observation = observation();
         let busy = Condition::Busy { percent: 50 };
         assert!(!busy.is_met(&observation));
-        observation.load = Some(0.49);
+        observation.load = Some(load(0.49));
         assert!(!busy.is_met(&observation));
-        observation.load = Some(0.5);
+        observation.load = Some(load(0.5));
         assert!(busy.is_met(&observation));
     }
 

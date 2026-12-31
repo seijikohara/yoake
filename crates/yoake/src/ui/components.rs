@@ -8,6 +8,7 @@ use gpui::{
     px, relative, svg,
 };
 use jiff::{ToSpan as _, civil::Time};
+use yoake_core::Place;
 
 use crate::{
     actions::{CloseWindow, FocusNextControl, FocusPreviousControl, Minimize, WINDOW_CONTEXT},
@@ -31,6 +32,9 @@ pub const CONTROL_HEIGHT: Pixels = px(26.);
 pub const TEXT_SIZE: Pixels = px(12.5);
 /// The size of explanations.
 pub const NOTE_SIZE: Pixels = px(11.5);
+/// The largest width of a tooltip. A longer text has several lines, because the
+/// panel does not show anything outside its window.
+const TOOLTIP_WIDTH: Pixels = px(260.);
 /// The height of a line in a list.
 pub const ROW_HEIGHT: Pixels = px(32.);
 
@@ -476,9 +480,30 @@ impl Render for Tooltip {
         floating(cx.theme())
             .px_2()
             .py_1()
+            .max_w(TOOLTIP_WIDTH)
             .text_size(NOTE_SIZE)
             .child(self.0.clone())
     }
+}
+
+/// Adds a heading before the first app without an icon in the Dock. The apps in the
+/// Dock must be the first. `inset` is the space on the left of the heading.
+pub fn group_apps(
+    rows: impl IntoIterator<Item = (Place, AnyElement)>,
+    inset: Pixels,
+    theme: &Theme,
+) -> Vec<AnyElement> {
+    let mut has_heading = false;
+    let mut elements = Vec::new();
+    for (place, row) in rows {
+        if place == Place::MenuBar && !has_heading {
+            has_heading = true;
+            let heading = note("Not in the Dock", theme).flex_none().pl(inset).py_1();
+            elements.push(heading.into_any_element());
+        }
+        elements.push(row);
+    }
+    elements
 }
 
 /// Creates a surface that appears above other content.

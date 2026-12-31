@@ -1,24 +1,32 @@
-//! The settings and the history that the app keeps between two starts.
+//! The settings, the history, and the unfinished work that the app keeps between two
+//! starts.
 //!
-//! macOS stores both as JSON in the user defaults of the app. Another version of
+//! macOS stores them as JSON in the user defaults of the app. Another version of
 //! the app can have saved them, because all versions share the user defaults. An
 //! unreadable part must therefore not affect the other parts.
+
+use std::mem;
 
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
-use yoake_core::{Afterwards, BatteryGuard, Record, Rule, Screen};
+use yoake_core::{Afterwards, BatteryGuard, Entry, Rule, Screen, Unfinished};
 use yoake_macos::{Shortcut, read_text, write_text};
 
 const SETTINGS_KEY: &str = "Settings";
 const HISTORY_KEY: &str = "History";
+const UNFINISHED_KEY: &str = "Unfinished";
 /// The end of the key under which the app keeps an unreadable text.
 const BACKUP_SUFFIX: &str = "Backup";
 /// The fields without which a rule has no meaning.
 const REQUIRED_FIELDS_OF_RULE: [&str; 2] = ["id", "condition"];
-/// The number of sessions in the history. A larger list helps nobody and slows
-/// the start of the app.
-const HISTORY_LENGTH: usize = 100;
+/// The largest number of sessions in the history, and also of periods of rules. A
+/// rule that often becomes active must not remove the sessions.
+///
+/// An entry needs about 250 bytes in the memory and in the file, and a session needs up
+/// to 1 kB more for the times in which the Mac slept. A complete history needs between
+/// 125 kB and 400 kB. The app writes the complete history after each period.
+const ENTRIES_OF_EACH_KIND: usize = 250;
 
 /// The lengths of the sessions that the user can start with one click, in
 /// minutes, and their names. `None` has no end.
@@ -99,22 +107,37 @@ pub fn change(cx: &mut App, change: impl FnOnce(&mut Settings)) {
     cx.set_global(settings);
 }
 
-/// Reads the sessions of the last days, the newest first.
-pub fn load_history() -> Vec<Record> {
+/// Reads the periods in which the app kept the Mac awake, the newest first.
+pub fn load_history() -> Vec<Entry> {
     read(HISTORY_KEY, parse_history).unwrap_or_default()
 }
 
-/// Adds a session to the history and saves it.
-pub fn add_to_history(history: &mut Vec<Record>, record: Record) {
-    history.insert(0, record);
-    history.truncate(HISTORY_LENGTH);
+/// Adds a period to the history and saves it.
+pub fn add_to_history(history: &mut Vec<Entry>, entry: Entry) {
+    let kind = mem::discriminant(&entry);
+    history.insert(0, entry);
+    let same_kind = history.iter().enumerate();
+    let mut same_kind = same_kind.filter(|(_, entry)| mem::discriminant(*entry) == kind);
+    if let Some((oldest, _)) = same_kind.nth(ENTRIES_OF_EACH_KIND) {
+        history.remove(oldest);
+    }
     write(HISTORY_KEY, history);
 }
 
-/// Removes all sessions from the history.
-pub fn clear_history(history: &mut Vec<Record>) {
+/// Removes all periods from the history.
+pub fn clear_history(history: &mut Vec<Entry>) {
     history.clear();
     write(HISTORY_KEY, history);
+}
+
+/// Reads what kept the Mac awake when the app ended.
+pub fn load_unfinished() -> Option<Unfinished> {
+    read(UNFINISHED_KEY, parse_unfinished).flatten()
+}
+
+/// Saves what keeps the Mac awake. `None` means that the app has no work.
+pub fn save_unfinished(unfinished: Option<&Unfinished>) {
+    write(UNFINISHED_KEY, &unfinished);
 }
 
 fn read<T>(key: &str, parse: fn(&str) -> serde_json::Result<T>) -> Option<T> {
@@ -156,9 +179,13 @@ fn parse_settings(text: &str) -> serde_json::Result<Settings> {
     })
 }
 
-/// Reads the history without the unreadable sessions.
-fn parse_history(text: &str) -> serde_json::Result<Vec<Record>> {
+/// Reads the history without the unreadable periods.
+fn parse_history(text: &str) -> serde_json::Result<Vec<Entry>> {
     parse_items(serde_json::from_str(text)?, serde_json::from_value)
+}
+
+fn parse_unfinished(text: &str) -> serde_json::Result<Option<Unfinished>> {
+    serde_json::from_str(text)
 }
 
 /// Reads the elements of a list, and leaves out the unreadable ones.
@@ -219,8 +246,11 @@ fn save_text(key: &str, text: &str) {
 
 #[cfg(test)]
 mod tests {
+    use jiff::SignedDuration;
     use serde_json::json;
-    use yoake_core::Condition;
+    use yoake_core::{
+        Condition, EndReason, MOST_SLEEPS, Objection, Session, Sleep, Until, WorkingRule,
+    };
 
     use super::*;
 
@@ -340,10 +370,94 @@ mod tests {
     fn an_unreadable_session_does_not_delete_the_history() {
         let history = crate::fixtures::history();
         let mut saved = serde_json::to_value(&history).unwrap();
-        saved[1]["until"] = json!({"Moon": 1});
+        saved[0]["until"] = json!({"Moon": 1});
         let result = parse_history(&saved.to_string()).unwrap();
-        assert_eq!(result.len(), history.len() - 1);
-        assert_eq!((&result[0], &result[1]), (&history[0], &history[2]));
+        assert_eq!(result, history[1..]);
+    }
+
+    #[test]
+    fn the_history_of_an_older_version_stays_readable() {
+        let text = r#"[{
+            "until": {"ProcessEnds": {"id": {"number": 7, "started_at": 5}, "name": "make"}},
+            "started_at": "2026-12-29T10:00:00Z",
+            "ended_at": "2026-12-29T10:30:00Z",
+            "reason": {"Battery": {"LowCharge": 20}},
+            "afterwards": "Nothing"
+        }]"#;
+        let history = parse_history(text).unwrap();
+        let [Entry::Session(record)] = &history[..] else {
+            panic!("the history has one session, but got {history:?}");
+        };
+        assert_eq!(crate::awake::describe(&record.until), "Until make ends");
+        assert_eq!(record.reason, EndReason::Battery(Objection::LowCharge(20)));
+    }
+
+    #[test]
+    fn the_history_keeps_both_kinds() {
+        let text = serde_json::to_string(&crate::fixtures::history()).unwrap();
+        assert_eq!(parse_history(&text).unwrap(), crate::fixtures::history());
+    }
+
+    #[test]
+    fn the_unfinished_work_stays_readable() {
+        let started_at = crate::fixtures::now().timestamp();
+        let sleep = Sleep {
+            started_at,
+            ended_at: started_at + SignedDuration::from_mins(5),
+        };
+        let unfinished = Unfinished {
+            session: Some(Session {
+                until: Until::Time(started_at + SignedDuration::from_hours(1)),
+                screen: Screen::StaysOn,
+                afterwards: Afterwards::Sleep,
+                started_at,
+                deadline: Some(SignedDuration::from_hours(9)),
+                sleeps: vec![sleep],
+            }),
+            rules: vec![WorkingRule {
+                id: 1,
+                condition: Condition::PowerAdapter,
+                started_at,
+            }],
+            seen_at: started_at,
+        };
+        for value in [Some(unfinished), None] {
+            let text = serde_json::to_string(&value).unwrap();
+            assert_eq!(parse_unfinished(&text).unwrap(), value);
+        }
+    }
+
+    #[test]
+    fn a_frequent_rule_does_not_remove_the_sessions() {
+        let entries = crate::fixtures::history();
+        let is_rule = |entry: &Entry| matches!(entry, Entry::Rule(_));
+        let rule = entries.iter().find(|entry| is_rule(entry)).unwrap();
+        let session = entries.iter().find(|entry| !is_rule(entry)).unwrap();
+        let mut history = Vec::new();
+        add_to_history(&mut history, session.clone());
+        for _ in 0..ENTRIES_OF_EACH_KIND + 5 {
+            add_to_history(&mut history, rule.clone());
+        }
+        assert_eq!(history.len(), ENTRIES_OF_EACH_KIND + 1);
+        assert_eq!(history.last(), Some(session));
+        for _ in 0..ENTRIES_OF_EACH_KIND {
+            add_to_history(&mut history, session.clone());
+        }
+        assert_eq!(history.len(), 2 * ENTRIES_OF_EACH_KIND);
+        let size = |history: &Vec<Entry>| serde_json::to_string(history).unwrap().len();
+        let without_sleep = size(&history);
+        assert!(without_sleep < 150_000, "{without_sleep} bytes");
+        for entry in &mut history {
+            if let Entry::Session(record) = entry {
+                let sleep = Sleep {
+                    started_at: record.started_at,
+                    ended_at: record.ended_at,
+                };
+                record.sleeps = vec![sleep; MOST_SLEEPS];
+            }
+        }
+        let with_sleep = size(&history);
+        assert!(with_sleep < 400_000, "{with_sleep} bytes");
     }
 
     #[test]

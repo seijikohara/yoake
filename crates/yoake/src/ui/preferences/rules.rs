@@ -1,11 +1,11 @@
 //! The list of the rules and the editor of one rule.
 
 use gpui::{
-    AnyElement, App, Context, Div, Entity, Focusable as _, Role, SharedString, Stateful,
-    Subscription, Toggled, Window, div, prelude::*, px,
+    App, Context, Div, Entity, Focusable as _, Role, SharedString, Stateful, Subscription, Toggled,
+    Window, div, prelude::*, px,
 };
 use jiff::civil::Time;
-use yoake_core::{Condition, Days, Rule, Schedule, Screen};
+use yoake_core::{Condition, Days, Place, Rule, RunningApp, Schedule, Screen};
 
 use super::Preferences;
 use crate::{
@@ -15,8 +15,8 @@ use crate::{
     theme::Theme,
     ui::{
         components::{
-            Button, CONTROL_HEIGHT, ROW_HEIGHT, app_icon, control, icon, note, radio_group, row,
-            section_title, surface, switch, switch_control, time_stepper, track,
+            Button, CONTROL_HEIGHT, ROW_HEIGHT, app_icon, control, group_apps, icon, note,
+            radio_group, row, section_title, surface, switch, switch_control, time_stepper, track,
         },
         text_input::{TextChanged, TextInput},
     },
@@ -470,25 +470,27 @@ impl Preferences {
 
     /// Lists the running apps, and the app of the rule although it does not run.
     fn app_details(&self, draft: &Draft, theme: &Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mut apps = self.awake.read(cx).apps_in_dock();
+        let mut apps = self.awake.read(cx).visible_apps();
         if let Some(app) = &draft.app
             && !apps
                 .iter()
-                .any(|running| running.identifier == app.identifier)
+                .any(|running| running.app.identifier == app.identifier)
         {
-            apps.insert(0, app.clone());
+            let app = app.clone();
+            let place = Place::Dock;
+            apps.insert(0, RunningApp { app, place });
         }
         let selected = draft.app.as_ref().map(|app| app.identifier.clone());
         let set_app = Self::change_draft(cx, |draft, app| draft.app = Some(app));
-        let rows: Vec<AnyElement> = apps
+        let rows: Vec<_> = apps
             .into_iter()
-            .map(|app| {
+            .map(|RunningApp { app, place }| {
                 let is_selected = selected.as_ref() == Some(&app.identifier);
                 let source = IconSource::App(app.identifier.clone());
                 let image = self.icons.update(cx, |icons, cx| icons.icon(source, cx));
                 let set_app = set_app.clone();
                 let name = app.name.clone();
-                row(
+                let row = row(
                     SharedString::from(app.identifier.clone()),
                     name.clone(),
                     theme,
@@ -499,8 +501,8 @@ impl Preferences {
                 .child(div().flex_1().min_w_0().truncate().child(name))
                 .when(is_selected, |this| {
                     this.child(icon(Icon::Check, theme.accent))
-                })
-                .into_any_element()
+                });
+                (place, row.into_any_element())
             })
             .collect();
         let is_empty = rows.is_empty();
@@ -512,7 +514,7 @@ impl Preferences {
             .flex_col()
             .max_h(ROW_HEIGHT * VISIBLE_APPS)
             .overflow_y_scroll()
-            .children(rows)
+            .children(group_apps(rows, px(8.), theme))
             .when(is_empty, |this| {
                 this.child(note("Open the app, and it appears here.", theme).px_2())
             })

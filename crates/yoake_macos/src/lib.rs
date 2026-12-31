@@ -17,6 +17,7 @@ mod properties;
 mod sleep;
 mod status_item;
 mod system;
+mod traffic;
 mod window;
 
 pub use apps::{AppIcon, app_icon, follow_apps, installed_app_icon, running_apps};
@@ -32,7 +33,7 @@ pub use power::{follow_power, power};
 pub use process::processes;
 pub use sleep::{SleepEvent, SleepTimers, follow_sleep, sleep_now, sleep_timers};
 pub use status_item::{ItemPosition, StatusItem, StatusItemEvent};
-pub use system::{reduces_motion, show_earlier_instance, uptime};
+pub use system::{reduces_motion, show_earlier_instance, sleep_time, uptime};
 pub use window::{
     NativeWindow, external_displays, follow_displays, free_closed_windows, pointer_display,
 };
