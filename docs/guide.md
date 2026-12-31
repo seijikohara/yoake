@@ -109,6 +109,15 @@ A session with a length keeps this length if the clock of the Mac changes. A ses
 
 The panel lists the commands that a shell in a terminal runs now. The newest command is the first.
 Each line shows the command, its folder, and the time since its start.
+For a program that another program runs, the line shows a name from the arguments:
+
+| Program | Name | Example |
+| --- | --- | --- |
+| Java archive | The file name without the version | `java -jar plantuml.jar` appears as **plantuml** |
+| Java class | The last part of the class name | `java com.example.Server` appears as **Server** |
+| Gradle and Maven | The command | **gradle build** and **mvn install** |
+| Script in an installed package | The command or the package | `node …/node_modules/typescript/lib/tsc.js` appears as **tsc** |
+
 Click the command, and the session continues until the command ends. The result of the command does not matter.
 
 The list does not contain these programs:
@@ -192,7 +201,7 @@ A rule keeps the Mac awake while its condition is true, without a click.
 | **Busy processors** | Select 10%, 25%, 50%, or 75% | While the load of all processors has at least this value. The rule ends after the load was lower for 60 seconds. |
 
 The name of a command must be exact, with the same capital letters. Enter it without a path and without arguments.
-For a tool that runs in Java, enter `java`.
+For a tool that runs in Java, enter the name that the panel shows, such as `gradle`. The name `java` matches every Java program.
 
 Below an active rule, you see **Active now**.
 **The condition is true, but the rule has no effect now** means that a [limit of the battery](#protect-the-battery) applies or that macOS rejected the request to stay awake.

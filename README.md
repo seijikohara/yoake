@@ -144,7 +144,7 @@ Without a session and without rules, a closed panel needs no timer. Yoake then w
 - **Closed lid:** A notebook sleeps when you close its lid, also during a session. To change this behavior, an app needs administrator rights, which Yoake does not request.
 - **Other reasons for sleep:** Yoake prevents only the sleep after a time without input. The Mac still sleeps if you select **Sleep** in the Apple menu or if the battery is empty.
 - **Commands in the list:** The panel lists only the commands that you started in a terminal with your own account. A command with `sudo` is not in the list.
-- **Names of commands:** Tools that run in Java appear as `java`.
+- **Names of commands:** A Java program appears as `java` if its name has more than 24 characters, looks like a password, or comes from an argument file.
 - **Secrets in commands:** Yoake shows the first words of a command and leaves out options and probable passwords. It cannot recognize a short secret that you pass as a normal argument. The history and the command `pmset -g assertions` then also show the secret.
 - **Little work:** Yoake measures only the processors. A download or a copy can continue while they have little work. On a Mac with more than ten cores, one busy core also counts as little work.
 - **Delay of a rule:** Yoake looks for commands every 10 seconds, so a rule can miss a short command. A rule for busy processors ends 60 to 70 seconds after the work.
