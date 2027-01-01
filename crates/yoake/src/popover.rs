@@ -51,13 +51,17 @@ pub fn toggle<V: Render + 'static>(
     }
 }
 
-/// Opens the panel below the icon.
+/// Opens the panel below the icon. An open panel stays, for example after another
+/// start of the app.
 pub fn open<V: Render + 'static>(
     position: ItemPosition,
     initial_size: Size<Pixels>,
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
+    if cx.default_global::<Popover>().window.is_some() {
+        return;
+    }
     let display_id = display(position.display, cx);
     let available = display_size(display_id, cx);
     let left = px(position.x as f32) - initial_size.width / 2.;
@@ -81,9 +85,7 @@ pub fn open<V: Render + 'static>(
         cx.new(|cx| {
             cx.observe_window_activation(window, |_, window, cx| {
                 if !window.is_window_active() {
-                    cx.defer(|cx| {
-                        close(cx);
-                    });
+                    close(cx);
                 }
             })
             .detach();

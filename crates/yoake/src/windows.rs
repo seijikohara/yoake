@@ -155,6 +155,11 @@ fn update_activation_policy(cx: &mut App) {
 }
 
 /// Closes a window. The window can already be closed.
+///
+/// The window closes after the current update. The framework rejects the change of a
+/// window during its own update, for example while one of its buttons handles a click.
 pub fn close<V: 'static>(window: WindowHandle<V>, cx: &mut App) {
-    let _ = window.update(cx, |_, window, _| window.remove_window());
+    cx.defer(move |cx| {
+        let _ = window.update(cx, |_, window, _| window.remove_window());
+    });
 }
