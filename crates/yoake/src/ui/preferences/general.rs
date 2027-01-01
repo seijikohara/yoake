@@ -1,8 +1,8 @@
 //! The general settings.
 
 use gpui_kit::{
-    App, Context, Div, Keystroke, SharedString, Window, component::ActiveTheme as _, div,
-    prelude::*, px,
+    App, Context, Div, Keystroke, SharedString, Text, Window, component::ActiveTheme as _, div,
+    prelude::*, px, text,
 };
 use yoake_macos::{LoginItemStatus, Shortcut};
 
@@ -11,12 +11,16 @@ use crate::{
     actions::OpenWebsite,
     login_item, menu_bar,
     settings::{SESSION_LENGTHS, Settings, change},
-    ui::components::{BUILD, VERSION, button, choice, note, surface, switch_line, tooltip},
+    ui::components::{
+        BUILD, Described as _, VERSION, button, choice, note, surface, switch_line, tooltip,
+    },
 };
 
 /// The name of the setting that starts the app at login.
 pub(in crate::ui) const LOGIN_ITEM_NAME: &str = "Start at login";
 const SHORTCUT_NAME: &str = "Shortcut to start or stop";
+const SHORTCUT_HINT: &str =
+    "Click and press the new keys. Delete removes the shortcut. Esc cancels.";
 
 /// The number of session lengths in a line.
 const LENGTH_COLUMNS: u16 = 3;
@@ -30,13 +34,19 @@ pub(super) fn switch_setting(
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::Stateful<Div> {
     let (line, switch) = switch_line(label, label, is_on, on_change);
+    // The switch has the same name. An explanation before the switch needs the name
+    // for its context.
+    let name = match explanation {
+        Some(_) => text!(label),
+        None => Text::new_inaccessible(label.into()),
+    };
     line.px_3()
         .py_2()
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(label)
+                .child(name)
                 .children(explanation.map(|(text, color)| note(text, cx).text_color(color))),
         )
         .child(switch)
@@ -154,13 +164,12 @@ impl Preferences {
         div()
             .id("shortcut-field")
             .flex_none()
-            .tooltip(tooltip(
-                "Click and press the new keys. Delete removes the shortcut. Esc cancels.",
-            ))
+            .tooltip(tooltip(SHORTCUT_HINT))
             .child(
                 button("shortcut", text.clone())
                     .outline()
                     .accessibility_label(format!("{SHORTCUT_NAME}: {text}"))
+                    .accessibility_description(SHORTCUT_HINT)
                     .toggled(self.is_recording)
                     .w(px(140.))
                     .when(self.is_recording, |this| this.border_color(cx.theme().ring))

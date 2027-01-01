@@ -1,7 +1,7 @@
 //! The settings that protect the battery.
 
 use gpui_kit::{
-    App, Context, Div, Hsla, Role, component::ActiveTheme as _, div, prelude::*, px, relative,
+    App, Context, Div, Hsla, Role, component::ActiveTheme as _, div, prelude::*, px, relative, text,
 };
 use yoake_core::{Power, PowerSource};
 
@@ -111,7 +111,7 @@ fn charge(power: Power, limit: Option<u8>, cx: &App) -> Div {
     let state = mode.map_or(source.to_owned(), |mode| format!("{source}, {mode}"));
     let Some(charge) = power.charge else {
         return div()
-            .child("This Mac has no battery")
+            .child(text!("This Mac has no battery"))
             .child(note(state, cx));
     };
     let part = |percent: u8| relative(f32::from(percent.min(100)) / 100.);
@@ -131,9 +131,13 @@ fn charge(power: Power, limit: Option<u8>, cx: &App) -> Div {
                         .line_height(relative(1.2))
                         .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .font_features(tabular_digits())
-                        .child(format!("{charge}%")),
+                        .child(text!(format!("{charge}%"))),
                 )
-                .child(div().text_color(cx.theme().muted_foreground).child(state)),
+                .child(
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(text!(state)),
+                ),
         )
         .child(
             div()

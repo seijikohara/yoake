@@ -11,6 +11,7 @@ repository = "https://github.com/seijikohara/yoake"
 publish = false
 
 [workspace.dependencies]
+tempfile = "3"
 yoake_core = { path = "crates/yoake_core" }
 yoake_macos = { path = "crates/yoake_macos" }
 
