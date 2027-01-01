@@ -149,7 +149,7 @@ impl Render for Panel {
             .child(self.footer(cx));
         window_root(cx)
             .track_focus(&self.focus)
-            .on_action(|_: &CloseWindow, _, cx| cx.defer(close))
+            .on_action(|_: &CloseWindow, _, cx| close(cx))
             .bg(glass(cx))
             .flex()
             .flex_col()

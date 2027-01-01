@@ -3,8 +3,8 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Action, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Render,
-    Size, TestAppContext, VisualTestContext,
+    Action, AnyWindowHandle, App, AppContext as _, Bounds, Entity, KeyUpEvent, Keystroke,
+    Modifiers, Pixels, Render, Size, TestAppContext, VisualTestContext,
     base::Root,
     component::input,
     px, size,
@@ -405,23 +405,35 @@ fn the_tab_key_reaches_every_control(cx: &mut TestAppContext) {
     assert_eq!(count, 6 + 2 + 1 + 3 + 2 + 2 + 3);
 }
 
+const ICON: ItemPosition = ItemPosition {
+    display: 1,
+    x: 900.,
+    y: 24.,
+};
+
+/// Opens the panel in the window that the app creates below the icon.
+fn open_below_icon(cx: &mut TestAppContext) -> AnyWindowHandle {
+    cx.update(|cx| panel::open(ICON, cx));
+    cx.run_until_parked();
+    let [window] = cx.windows()[..] else {
+        panic!("one window is open");
+    };
+    // The window of a test does not report its new size, and does not get the focus.
+    cx.update_window(window, |_, window, cx| {
+        window.bounds_changed(cx);
+        window.activate_window();
+    })
+    .unwrap();
+    cx.run_until_parked();
+    window
+}
+
 #[gpui_kit::test]
 fn the_window_of_the_panel_has_the_height_of_its_content(cx: &mut TestAppContext) {
     /// The space below the commands at the lower edge.
     const PADDING: Pixels = px(8.);
-    cx.update(|cx| {
-        init(Settings::default(), cx);
-        panel::open(
-            ItemPosition {
-                display: 1,
-                x: 900.,
-                y: 24.,
-            },
-            cx,
-        );
-    });
-    cx.run_until_parked();
-    let window = cx.windows()[0];
+    cx.update(|cx| init(Settings::default(), cx));
+    let window = open_below_icon(cx);
     let cx = VisualTestContext::from_window(window, cx).into_mut();
     let height = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
@@ -444,27 +456,81 @@ fn the_window_of_the_panel_has_the_height_of_its_content(cx: &mut TestAppContext
 
 #[gpui_kit::test]
 fn the_escape_key_closes_the_panel(cx: &mut TestAppContext) {
-    let awake = cx.update(|cx| {
-        let (_, awake) = init(Settings::default(), cx);
-        panel::open(
-            ItemPosition {
-                display: 1,
-                x: 900.,
-                y: 24.,
-            },
-            cx,
-        );
-        awake
-    });
-    cx.run_until_parked();
-    let [window] = cx.windows()[..] else {
-        panic!("one window is open");
-    };
+    let (_, awake) = cx.update(|cx| init(Settings::default(), cx));
+    let window = open_below_icon(cx);
     cx.simulate_keystrokes(window, "escape");
     cx.run_until_parked();
     assert!(cx.windows().is_empty());
     // Without the panel and a session, the app does not observe the Mac.
     assert!(awake.read_with(cx, |awake, _| !awake.is_awake()));
+}
+
+#[gpui_kit::test]
+fn the_panel_closes_when_another_window_gets_the_focus(cx: &mut TestAppContext) {
+    cx.update(|cx| init(Settings::default(), cx));
+    let window = open_below_icon(cx);
+    VisualTestContext::from_window(window, cx)
+        .into_mut()
+        .deactivate_window();
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn another_start_of_the_app_keeps_one_panel(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init(Settings::default(), cx);
+        // The window of the first panel does not exist yet.
+        panel::open(ICON, cx);
+    });
+    open_below_icon(cx);
+    cx.update(|cx| panel::open(ICON, cx));
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+    cx.update(panel::close);
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_panel_can_close_before_its_window_exists(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init(Settings::default(), cx);
+        panel::open(ICON, cx);
+        panel::close(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    open_below_icon(cx);
+}
+
+/// Checks that a command in the panel opens the settings and closes the panel.
+fn check_settings_replace_panel(run: impl FnOnce(&mut VisualTestContext), cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init(Settings::default(), cx);
+        cx.on_action(|_: &actions::ShowSettings, cx| preferences::show(cx));
+    });
+    let panel = open_below_icon(cx);
+    run(VisualTestContext::from_window(panel, cx).into_mut());
+    cx.run_until_parked();
+    let [settings] = cx.windows()[..] else {
+        panic!("only the settings are open");
+    };
+    assert_ne!(settings, panel);
+}
+
+#[gpui_kit::test]
+fn the_settings_command_closes_the_panel(cx: &mut TestAppContext) {
+    check_settings_replace_panel(|cx| click("Settings", cx), cx);
+}
+
+#[gpui_kit::test]
+fn the_rules_command_closes_the_panel(cx: &mut TestAppContext) {
+    check_settings_replace_panel(|cx| click("Rules, 0 on", cx), cx);
+}
+
+#[gpui_kit::test]
+fn the_shortcut_of_the_settings_closes_the_panel(cx: &mut TestAppContext) {
+    check_settings_replace_panel(|cx| cx.simulate_keystrokes("cmd-,"), cx);
 }
 
 #[gpui_kit::test]
