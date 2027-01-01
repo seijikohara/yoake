@@ -11,12 +11,16 @@ use crate::{
     actions::OpenWebsite,
     login_item, menu_bar,
     settings::{SESSION_LENGTHS, Settings, change},
-    ui::components::{BUILD, VERSION, button, choice, note, surface, switch_line, tooltip},
+    ui::components::{
+        BUILD, Described as _, VERSION, button, choice, note, surface, switch_line, tooltip,
+    },
 };
 
 /// The name of the setting that starts the app at login.
 pub(in crate::ui) const LOGIN_ITEM_NAME: &str = "Start at login";
 const SHORTCUT_NAME: &str = "Shortcut to start or stop";
+const SHORTCUT_HINT: &str =
+    "Click and press the new keys. Delete removes the shortcut. Esc cancels.";
 
 /// The number of session lengths in a line.
 const LENGTH_COLUMNS: u16 = 3;
@@ -160,13 +164,12 @@ impl Preferences {
         div()
             .id("shortcut-field")
             .flex_none()
-            .tooltip(tooltip(
-                "Click and press the new keys. Delete removes the shortcut. Esc cancels.",
-            ))
+            .tooltip(tooltip(SHORTCUT_HINT))
             .child(
                 button("shortcut", text.clone())
                     .outline()
                     .accessibility_label(format!("{SHORTCUT_NAME}: {text}"))
+                    .accessibility_description(SHORTCUT_HINT)
                     .toggled(self.is_recording)
                     .w(px(140.))
                     .when(self.is_recording, |this| this.border_color(cx.theme().ring))

@@ -12,7 +12,8 @@ use gpui_kit::{
 };
 use jiff::{SignedDuration, civil::time};
 use yoake_core::{
-    Afterwards, Condition, Days, EndReason, PowerSource, Rule, Schedule, Screen, Unfinished, Until,
+    Afterwards, Condition, Days, EndReason, Load, PowerSource, Rule, Schedule, Screen, Unfinished,
+    Until,
 };
 use yoake_macos::{ItemPosition, LoginItemStatus};
 
@@ -968,9 +969,10 @@ fn voiceover_reads_the_texts_of_the_panel(cx: &mut TestAppContext) {
             // The end at a time of the day
             "in 57 min",
             // The details of the buttons
-            "⌃⌥⌘Y",
+            "⌃⌥⌘Y. The shortcut starts this session in every app",
             "orchard, 12 min",
-            "for 10 min",
+            "Collapsed",
+            &format!("For 10 min: {}", Load::quiet_limits()),
             // The other programs
             "Safari",
             "A video plays. The displays stay on",
@@ -982,6 +984,8 @@ fn voiceover_reads_the_texts_of_the_panel(cx: &mut TestAppContext) {
     // The title and the field have the same name.
     let names = spoken(cx).into_iter().filter(|text| text == "Until");
     assert_eq!(names.count(), 2);
+    click("An app quits", cx);
+    expect_spoken(&["Expanded"], cx);
 }
 
 #[gpui_kit::test]

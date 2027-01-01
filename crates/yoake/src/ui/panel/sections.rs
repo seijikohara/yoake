@@ -39,6 +39,7 @@ const QUIET_MINUTES: u32 = 10;
 /// that the list continues.
 const VISIBLE_ROWS: f32 = 5.5;
 const COLUMNS: u16 = 3;
+const SHORTCUT_HINT: &str = "The shortcut starts this session in every app";
 /// The space on the left of an app, because the apps belong to the line above.
 const APP_INSET: Pixels = px(28.);
 
@@ -100,9 +101,10 @@ impl Panel {
             let cell = div().id(SharedString::from(format!("length-{label}")));
             match shortcut {
                 Some(shortcut) => {
-                    let note = button_note(shortcut.clone(), cx).min_w_0().truncate();
-                    cell.tooltip(tooltip("The shortcut starts this session in every app"))
-                        .child(button.accessibility_description(shortcut).child(note))
+                    let description = format!("{shortcut}. {SHORTCUT_HINT}");
+                    let note = button_note(shortcut, cx).min_w_0().truncate();
+                    cell.tooltip(tooltip(SHORTCUT_HINT))
+                        .child(button.accessibility_description(description).child(note))
                 }
                 None => cell.child(button),
             }
@@ -160,8 +162,15 @@ impl Panel {
         });
         let panel = cx.weak_entity();
         let shows_apps = self.shows_apps;
+        // VoiceOver on macOS does not receive the state from the attribute.
+        let state = if shows_apps { "Expanded" } else { "Collapsed" };
+        let description = match &app {
+            Some(name) => format!("{state}, {name}"),
+            None => state.to_owned(),
+        };
         let apps = work_row("An app quits", app.is_some(), IconName::AppWindow, cx)
             .aria_expanded(shows_apps)
+            .accessibility_description(description)
             .on_click(move |_, _, cx| {
                 // The panel exists while the user clicks on it.
                 let _ = panel.update(cx, |this, cx| {
@@ -169,10 +178,7 @@ impl Panel {
                     cx.notify();
                 });
             })
-            .when_some(app, |this, name| {
-                let note = button_note(name.clone(), cx).max_w(px(120.)).truncate();
-                this.accessibility_description(name).child(note)
-            })
+            .children(app.map(|name| button_note(name, cx).max_w(px(120.)).truncate()))
             .child(icon(
                 if shows_apps {
                     IconName::ChevronDown
@@ -181,12 +187,11 @@ impl Panel {
                 },
                 cx.theme().muted_foreground,
             ));
-        let quiet_time = format!("for {QUIET_MINUTES} min");
-        let quiet_row = work_row("This Mac has little work", is_quiet, IconName::Gauge, cx)
-            .accessibility_description(quiet_time.clone())
-            .on_click(self.start(quiet, is_quiet))
-            .child(button_note(quiet_time, cx));
         let quiet_limits = format!("For {QUIET_MINUTES} min: {}", Load::quiet_limits());
+        let quiet_row = work_row("This Mac has little work", is_quiet, IconName::Gauge, cx)
+            .accessibility_description(quiet_limits.clone())
+            .on_click(self.start(quiet, is_quiet))
+            .child(button_note(format!("for {QUIET_MINUTES} min"), cx));
         let quiet_row = div()
             .id("quiet")
             .tooltip(tooltip(quiet_limits))
