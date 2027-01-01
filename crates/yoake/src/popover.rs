@@ -20,14 +20,23 @@ const MARGIN: Pixels = px(6.);
 /// closes the panel. The same click must not open it again.
 const CLICK_TIME: Duration = Duration::from_millis(250);
 
-/// The panel that is open, and the time when the last one closed.
+/// The state of the panel, and the time when the last one closed.
 #[derive(Default)]
 struct Popover {
-    window: Option<WindowHandle<Root>>,
+    state: State,
     closed_at: Option<Instant>,
 }
 
 impl Global for Popover {}
+
+#[derive(Default)]
+enum State {
+    #[default]
+    Closed,
+    /// The framework creates the window after the current update.
+    Opening,
+    Open(WindowHandle<Root>),
+}
 
 /// Opens the panel below the icon, or closes it if it is open.
 ///
@@ -39,14 +48,9 @@ pub fn toggle<V: Render + 'static>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
-    let popover = cx.default_global::<Popover>();
-    let has_closed_now = popover
-        .closed_at
-        .take()
-        .is_some_and(|time| time.elapsed() < CLICK_TIME);
-    if popover.window.is_some() {
-        close(cx);
-    } else if !has_closed_now {
+    let closed_at = cx.default_global::<Popover>().closed_at.take();
+    let has_closed_now = closed_at.is_some_and(|time| time.elapsed() < CLICK_TIME);
+    if !close(cx) && !has_closed_now {
         open(position, initial_size, cx, build);
     }
 }
@@ -59,9 +63,11 @@ pub fn open<V: Render + 'static>(
     cx: &mut App,
     build: impl FnOnce(&mut Window, &mut Context<V>) -> V + 'static,
 ) {
-    if cx.default_global::<Popover>().window.is_some() {
+    let popover = cx.default_global::<Popover>();
+    if !matches!(popover.state, State::Closed) {
         return;
     }
+    popover.state = State::Opening;
     let display_id = display(position.display, cx);
     let available = display_size(display_id, cx);
     let left = px(position.x as f32) - initial_size.width / 2.;
@@ -93,9 +99,23 @@ pub fn open<V: Render + 'static>(
             Root::new(view, window, cx).bg(transparent_black())
         })
     });
-    cx.spawn(async move |cx| match window.await {
-        Ok(window) => cx.update(|cx| cx.default_global::<Popover>().window = Some(window)),
-        Err(error) => log::error!("Cannot open the panel: {error}"),
+    cx.spawn(async move |cx| {
+        let result = window.await;
+        cx.update(|cx| {
+            let state = &mut cx.default_global::<Popover>().state;
+            let is_opening = matches!(state, State::Opening);
+            match result {
+                Ok(window) if is_opening => *state = State::Open(window),
+                // The panel closed before its window existed.
+                Ok(window) => crate::windows::close(window, cx),
+                Err(error) => {
+                    if is_opening {
+                        *state = State::Closed;
+                    }
+                    log::error!("Cannot open the panel: {error}");
+                }
+            }
+        });
     })
     .detach();
 }
@@ -103,11 +123,14 @@ pub fn open<V: Render + 'static>(
 /// Closes the panel. Returns whether it was open.
 pub fn close(cx: &mut App) -> bool {
     let popover = cx.default_global::<Popover>();
-    let Some(window) = popover.window.take() else {
+    let state = std::mem::take(&mut popover.state);
+    if matches!(state, State::Closed) {
         return false;
-    };
+    }
     popover.closed_at = Some(Instant::now());
-    crate::windows::close(window, cx);
+    if let State::Open(window) = state {
+        crate::windows::close(window, cx);
+    }
     true
 }
 

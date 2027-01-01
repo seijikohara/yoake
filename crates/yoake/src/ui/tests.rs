@@ -477,7 +477,11 @@ fn the_panel_closes_when_another_window_gets_the_focus(cx: &mut TestAppContext) 
 
 #[gpui_kit::test]
 fn another_start_of_the_app_keeps_one_panel(cx: &mut TestAppContext) {
-    cx.update(|cx| init(Settings::default(), cx));
+    cx.update(|cx| {
+        init(Settings::default(), cx);
+        // The window of the first panel does not exist yet.
+        panel::open(ICON, cx);
+    });
     open_below_icon(cx);
     cx.update(|cx| panel::open(ICON, cx));
     cx.run_until_parked();
@@ -485,6 +489,18 @@ fn another_start_of_the_app_keeps_one_panel(cx: &mut TestAppContext) {
     cx.update(panel::close);
     cx.run_until_parked();
     assert!(cx.windows().is_empty());
+}
+
+#[gpui_kit::test]
+fn the_panel_can_close_before_its_window_exists(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        init(Settings::default(), cx);
+        panel::open(ICON, cx);
+        panel::close(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    open_below_icon(cx);
 }
 
 /// Checks that a command in the panel opens the settings and closes the panel.
