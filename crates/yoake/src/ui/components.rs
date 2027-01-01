@@ -1,10 +1,10 @@
 //! Stateless building blocks that several windows use.
 
-use std::{rc::Rc, sync::Arc};
+use std::{panic::Location, rc::Rc, sync::Arc};
 
 use gpui_kit::{
-    AnyElement, AnyView, App, Div, ElementId, Entity, FontWeight, Hsla, Pixels, RenderImage, Role,
-    SharedString, Stateful, Window,
+    AnyElement, AnyView, App, Div, ElementId, Entity, FontWeight, Hsla, Interactivity, Pixels,
+    RenderImage, Role, SharedString, Stateful, Text, Window,
     component::{
         ActiveTheme as _, Icon, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -16,7 +16,7 @@ use gpui_kit::{
     },
     div, img,
     prelude::*,
-    px, relative,
+    px, relative, text,
 };
 use jiff::ToSpan as _;
 use yoake_core::Place;
@@ -71,6 +71,31 @@ pub fn icon(name: IconName, color: Hsla) -> Icon {
     Icon::new(name).size_4().flex_none().text_color(color)
 }
 
+/// Gives a button a description for VoiceOver.
+pub trait Described {
+    /// Sets the text that VoiceOver reads after the name.
+    fn accessibility_description(self, description: impl Into<SharedString>) -> Self;
+}
+
+impl Described for Button {
+    fn accessibility_description(mut self, description: impl Into<SharedString>) -> Self {
+        // The button of the library has no such method. Its tooltip also sets the
+        // description, but the tooltip is visible.
+        struct Node<'a>(&'a mut Button);
+
+        impl InteractiveElement for Node<'_> {
+            fn interactivity(&mut self) -> &mut Interactivity {
+                self.0.interactivity()
+            }
+        }
+
+        impl StatefulInteractiveElement for Node<'_> {}
+
+        Node(&mut self).aria_description(description);
+        self
+    }
+}
+
 /// Creates the text of a control. The buttons of the library have larger text.
 pub fn control_text(text: impl Into<SharedString>) -> Div {
     div().text_size(BODY).child(text.into())
@@ -119,7 +144,8 @@ pub fn row_text(text: impl Into<SharedString>) -> Div {
 /// name of their own.
 fn named(label: &'static str, control: impl IntoElement) -> Stateful<Div> {
     div()
-        .id(label)
+        // A title beside the control can have the same text as its ID.
+        .id((ElementId::from(label), "control"))
         .role(Role::Group)
         .aria_label(label)
         .child(control)
@@ -182,6 +208,9 @@ pub fn switch_line(
 }
 
 /// Creates a line with a text on the left and a switch on the right.
+///
+/// VoiceOver reads the text as the name of the switch, so the text has no node of
+/// its own.
 pub fn switch(
     label: &'static str,
     is_on: bool,
@@ -257,11 +286,27 @@ pub fn surface(cx: &App) -> Div {
 }
 
 /// Creates a text with less importance.
+///
+/// The place of the call identifies the text for VoiceOver. A call that runs
+/// several times needs a parent with a different ID each time.
+#[track_caller]
 pub fn note(text: impl Into<SharedString>, cx: &App) -> Div {
+    let id = ElementId::CodeLocation(*Location::caller());
+    note_style(cx).child(Text::new(id, text.into()))
+}
+
+/// Creates a [`note`] inside a button.
+///
+/// VoiceOver reads only the name and the description of a button. The caller adds
+/// the text to one of them.
+pub fn button_note(text: impl Into<SharedString>, cx: &App) -> Div {
+    note_style(cx).child(text.into())
+}
+
+fn note_style(cx: &App) -> Div {
     div()
         .text_size(CAPTION)
         .text_color(cx.theme().muted_foreground)
-        .child(text.into())
 }
 
 /// Draws the icon of an app, or a symbol if the app has none.
@@ -325,8 +370,10 @@ pub fn empty_page(
     let title = EmptyTitle::new()
         .text_size(TITLE)
         .font_weight(FontWeight::SEMIBOLD)
-        .child(title);
-    let explanation = EmptyDescription::new().text_size(BODY).child(explanation);
+        .child(text!(title));
+    let explanation = EmptyDescription::new()
+        .text_size(BODY)
+        .child(text!(explanation));
     Empty::new().header(
         EmptyHeader::new()
             .media(media)

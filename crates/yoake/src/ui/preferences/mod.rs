@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     AnyElement, App, Context, Div, Entity, FocusHandle, KeystrokeEvent, Pixels, Render, Role,
-    SharedString, Size, Subscription, Window,
+    SharedString, Size, Stateful, Subscription, Window,
     component::{
         ActiveTheme as _, Icon, h_flex,
         scroll::ScrollableElement as _,
@@ -17,7 +17,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, size,
+    px, size, text,
 };
 use yoake_macos::LoginItemStatus;
 
@@ -218,8 +218,9 @@ fn setting(
     explanation: Option<SharedString>,
     cx: &App,
     control: impl IntoElement,
-) -> Div {
+) -> Stateful<Div> {
     div()
+        .id(label)
         .flex()
         .items_center()
         .gap_4()
@@ -229,7 +230,7 @@ fn setting(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(label)
+                .child(text!(label))
                 .children(explanation.map(|text| note(text, cx))),
         )
         .child(control)

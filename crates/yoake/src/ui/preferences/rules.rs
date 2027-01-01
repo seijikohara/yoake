@@ -15,7 +15,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px,
+    px, text,
 };
 use jiff::civil::Time;
 use yoake_core::{Condition, Days, Place, Rule, RunningApp, Schedule, Screen};
@@ -299,6 +299,7 @@ impl Preferences {
                 .flex_1()
                 .min_w_0()
                 .text_color(color)
+                // VoiceOver reads the sentence as the name of the switch.
                 .child(description.clone())
                 .children(state.map(|state| note(state, cx).text_color(state_color))),
         );
@@ -587,6 +588,7 @@ impl Preferences {
                 .flex()
                 .items_center()
                 .gap_2()
+                // The fields have the words as their names.
                 .child("From")
                 .child(time_field("From", &draft.from))
                 .child("to")
@@ -607,7 +609,7 @@ impl Preferences {
             .flex()
             .items_center()
             .gap_4()
-            .child("At least")
+            .child(text!("At least"))
             .child(loads)
     }
 }
