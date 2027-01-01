@@ -28,6 +28,7 @@ Yoake is a menu bar app that controls the sleep of Macs with Apple silicon.
 - **Sleep after the work:** Yoake can let the Mac sleep when the session ends. A message gives you 15 seconds to cancel the sleep.
 - **Rules:** The Mac stays awake automatically while a condition is true. A condition can be an app, a command, a schedule, an external display, a power adapter, or busy processors.
 - **Protection of the battery:** The Mac can sleep below a charge that you select, in the low power mode, or without a power adapter.
+- **Start at login:** macOS can start Yoake when you log in. The setting is off after the installation.
 - **History:** Yoake lists the last sessions and the times in which a rule kept the Mac awake. The history stays on your Mac.
 - **Commands for scripts:** A script starts and stops a session with an address such as `yoake://start?for=90m`.
 - **No network access:** Yoake contains no cloud service, no account, and no telemetry.
@@ -124,6 +125,7 @@ Yoake runs in the menu bar. To open the panel, click the sun in the menu bar.
 | End the session | Click **Stop**. |
 | Continue a session after a restart | Click the line below **Continue the last session**. |
 | Start a session without a click | Click **Rules**, and add a rule. |
+| Start Yoake when you log in | Click **Settings**, and turn on [**Start at login**](docs/guide.md#general). |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-rules-dark.png">
