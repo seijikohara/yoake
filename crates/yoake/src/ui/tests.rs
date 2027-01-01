@@ -930,3 +930,120 @@ fn the_history_contains_the_stopped_session(cx: &mut TestAppContext) {
     let length = record.ended_at().duration_since(record.started_at());
     assert_eq!(length, SignedDuration::from_mins(20));
 }
+
+// VoiceOver
+
+/// Returns the names, the values, and the descriptions that VoiceOver reads.
+fn spoken(cx: &mut VisualTestContext) -> Vec<String> {
+    cx.simulate_accessibility_activation();
+    let tree = cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.debug_a11y_tree_json().unwrap()
+    });
+    let tree: serde_json::Value = serde_json::from_str(&tree).unwrap();
+    let nodes = tree["nodes"].as_object().unwrap().values();
+    nodes
+        .flat_map(|node| ["label", "value", "description"].map(|key| node["aria"][key].as_str()))
+        .flatten()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn expect_spoken(texts: &[&str], cx: &mut VisualTestContext) {
+    let spoken = spoken(cx);
+    for text in texts {
+        assert!(
+            spoken.iter().any(|spoken| spoken == text),
+            "VoiceOver does not read {text:?}: {spoken:#?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn voiceover_reads_the_texts_of_the_panel(cx: &mut TestAppContext) {
+    cx.update(|cx| init(fixtures::settings(), cx));
+    let (_, cx) = open(PANEL, Panel::new, cx);
+    expect_spoken(
+        &[
+            // The end at a time of the day
+            "in 57 min",
+            // The details of the buttons
+            "⌃⌥⌘Y",
+            "orchard, 12 min",
+            "for 10 min",
+            // The other programs
+            "Safari",
+            "A video plays. The displays stay on",
+            "backupd",
+            "Time Machine makes a backup",
+        ],
+        cx,
+    );
+    // The title and the field have the same name.
+    let names = spoken(cx).into_iter().filter(|text| text == "Until");
+    assert_eq!(names.count(), 2);
+}
+
+#[gpui_kit::test]
+fn voiceover_reads_the_texts_of_the_settings(cx: &mut TestAppContext) {
+    let (_, _, preferences, cx) = open_settings(Tab::General, fixtures::settings(), cx);
+    let pages: [(Tab, &[&str]); 4] = [
+        (
+            Tab::General,
+            &[
+                "Shortcut to start or stop",
+                "It works in every app.",
+                "Length of the session",
+                "The shortcut starts it.",
+            ],
+        ),
+        (
+            Tab::Rules,
+            &[
+                "This Mac stays awake while the condition of a rule is true.",
+                "While Final Cut Pro runs",
+                "The displays stay on",
+            ],
+        ),
+        (
+            Tab::Battery,
+            &[
+                "86%",
+                "Power adapter",
+                "Sessions and rules can keep this Mac awake now.",
+                "Below it, this Mac can sleep.",
+                "Also with a power adapter.",
+            ],
+        ),
+        (
+            Tab::History,
+            &[
+                "Sessions and rules in the last 7 days",
+                "While Final Cut Pro runs",
+                "3 h 40 min",
+                "Rule: completed",
+                "Until npm run build ends",
+                "26 min",
+                "Session: completed",
+            ],
+        ),
+    ];
+    for (tab, texts) in pages {
+        preferences.update(cx, |preferences, cx| preferences.select(tab, cx));
+        cx.run_until_parked();
+        expect_spoken(texts, cx);
+    }
+}
+
+#[gpui_kit::test]
+fn voiceover_reads_the_explanation_of_an_empty_page(cx: &mut TestAppContext) {
+    let (_, _, _, cx) = open_settings(Tab::Rules, Settings::default(), cx);
+    expect_spoken(
+        &[
+            "No rules yet",
+            "A rule keeps this Mac awake without a click, for example while an app or a command \
+             runs.",
+        ],
+        cx,
+    );
+}

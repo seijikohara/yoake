@@ -1,8 +1,8 @@
 //! The general settings.
 
 use gpui_kit::{
-    App, Context, Div, Keystroke, SharedString, Window, component::ActiveTheme as _, div,
-    prelude::*, px,
+    App, Context, Div, Keystroke, SharedString, Text, Window, component::ActiveTheme as _, div,
+    prelude::*, px, text,
 };
 use yoake_macos::{LoginItemStatus, Shortcut};
 
@@ -30,13 +30,19 @@ pub(super) fn switch_setting(
     on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
 ) -> gpui_kit::Stateful<Div> {
     let (line, switch) = switch_line(label, label, is_on, on_change);
+    // The switch has the same name. An explanation before the switch needs the name
+    // for its context.
+    let name = match explanation {
+        Some(_) => text!(label),
+        None => Text::new_inaccessible(label.into()),
+    };
     line.px_3()
         .py_2()
         .child(
             div()
                 .flex_1()
                 .min_w_0()
-                .child(label)
+                .child(name)
                 .children(explanation.map(|(text, color)| note(text, cx).text_color(color))),
         )
         .child(switch)

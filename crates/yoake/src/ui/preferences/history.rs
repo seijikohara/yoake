@@ -5,7 +5,7 @@ use gpui_kit::{
     component::{ActiveTheme as _, WindowExt as _, button::ButtonVariant},
     div,
     prelude::*,
-    relative,
+    relative, text,
 };
 use jiff::{SignedDuration, ZonedDateTime, tz::TimeZone};
 use yoake_core::{Afterwards, Entry, clock, duration, time_awake};
@@ -53,9 +53,11 @@ impl Preferences {
         let total = duration(time_awake(history, end - WEEK, end));
         let last = history.len() - 1;
         let entries = history.iter().enumerate().map(|(index, entry)| {
-            line(entry, now, cx).when(index < last, |this| {
-                this.border_b_1().border_color(cx.theme().border)
-            })
+            line(entry, now, cx)
+                .id(("entry", index))
+                .when(index < last, |this| {
+                    this.border_b_1().border_color(cx.theme().border)
+                })
         });
         div()
             .flex()
@@ -78,7 +80,7 @@ impl Preferences {
                                     .line_height(relative(1.2))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .font_features(tabular_digits())
-                                    .child(total),
+                                    .child(text!(total)),
                             )
                             .child(note("Sessions and rules in the last 7 days", cx)),
                     )
@@ -134,7 +136,7 @@ fn line(entry: &Entry, now: &ZonedDateTime, cx: &App) -> Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .child(div().truncate().child(describe_entry(entry)))
+                .child(div().truncate().child(text!(describe_entry(entry))))
                 .child(note(describe_result(entry), cx)),
         )
         .child(
@@ -142,9 +144,9 @@ fn line(entry: &Entry, now: &ZonedDateTime, cx: &App) -> Div {
                 .flex_none()
                 .text_right()
                 .font_features(tabular_digits())
-                .child(duration(
+                .child(text!(duration(
                     entry.ended_at().duration_since(entry.started_at()),
-                ))
+                )))
                 .child(note(describe_start(&start, now), cx)),
         )
 }

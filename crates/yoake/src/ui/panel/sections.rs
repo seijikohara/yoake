@@ -9,7 +9,7 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px,
+    px, text,
 };
 use jiff::{Timestamp, ToSpan as _, civil::Time};
 use yoake_core::{
@@ -26,8 +26,8 @@ use crate::{
     theme::tabular_digits,
     ui::{
         components::{
-            ROW_HEIGHT, app_icon, button, control_text, group_apps, icon, note, row, row_text,
-            section_title, surface, switch, time_field, tooltip,
+            Described as _, ROW_HEIGHT, app_icon, button, button_note, control_text, group_apps,
+            icon, note, row, row_text, section_title, surface, switch, time_field, tooltip,
         },
         preferences::{self, Tab},
     },
@@ -59,8 +59,7 @@ impl Panel {
         let time = match session.until {
             Until::Time(end) => {
                 let wait = end.duration_since(awake.observation().now.timestamp());
-                let wait = note(format!("in {}", duration(wait)), cx);
-                Some(wait.flex_none().font_features(tabular_digits()))
+                Some(SharedString::from(format!("in {}", duration(wait))))
             }
             _ => None,
         };
@@ -69,7 +68,12 @@ impl Panel {
             .on_click(move |_, _, cx| awake.update(cx, Awake::continue_session))
             .child(icon(IconName::RotateCcwClock, cx.theme().primary))
             .child(row_text(until))
-            .children(time);
+            .when_some(time, |this, time| {
+                let note = button_note(time.clone(), cx)
+                    .flex_none()
+                    .font_features(tabular_digits());
+                this.accessibility_description(time).child(note)
+            });
         Some(section("Continue the last session").child(surface(cx).p_1().child(row)))
     }
 
@@ -95,9 +99,11 @@ impl Panel {
                 .child(control_text(label).flex_none());
             let cell = div().id(SharedString::from(format!("length-{label}")));
             match shortcut {
-                Some(shortcut) => cell
-                    .tooltip(tooltip("The shortcut starts this session in every app"))
-                    .child(button.child(note(shortcut, cx).min_w_0().truncate())),
+                Some(shortcut) => {
+                    let note = button_note(shortcut.clone(), cx).min_w_0().truncate();
+                    cell.tooltip(tooltip("The shortcut starts this session in every app"))
+                        .child(button.accessibility_description(shortcut).child(note))
+                }
                 None => cell.child(button),
             }
         });
@@ -163,7 +169,10 @@ impl Panel {
                     cx.notify();
                 });
             })
-            .children(app.map(|name| note(name, cx).max_w(px(120.)).truncate()))
+            .when_some(app, |this, name| {
+                let note = button_note(name.clone(), cx).max_w(px(120.)).truncate();
+                this.accessibility_description(name).child(note)
+            })
             .child(icon(
                 if shows_apps {
                     IconName::ChevronDown
@@ -172,9 +181,11 @@ impl Panel {
                 },
                 cx.theme().muted_foreground,
             ));
+        let quiet_time = format!("for {QUIET_MINUTES} min");
         let quiet_row = work_row("This Mac has little work", is_quiet, IconName::Gauge, cx)
+            .accessibility_description(quiet_time.clone())
             .on_click(self.start(quiet, is_quiet))
-            .child(note(format!("for {QUIET_MINUTES} min"), cx));
+            .child(button_note(quiet_time, cx));
         let quiet_limits = format!("For {QUIET_MINUTES} min: {}", Load::quiet_limits());
         let quiet_row = div()
             .id("quiet")
@@ -200,25 +211,24 @@ impl Panel {
     ) -> AnyElement {
         let is_current = matches!(until, Some(Until::ProcessEnds { id, .. }) if *id == process.id);
         let title = process.title();
-        let folder = process.folder.as_deref().and_then(|folder| {
-            let name = folder.file_name()?.to_string_lossy().into_owned();
-            Some(note(name, cx).flex_none().max_w(px(88.)).truncate())
-        });
+        let folder = process
+            .folder
+            .as_deref()
+            .and_then(|folder| Some(folder.file_name()?.to_string_lossy().into_owned()));
         let time = Timestamp::from_microsecond(process.id.started_at)
             .ok()
-            .map(|start| {
-                note(duration(now.duration_since(start)), cx)
-                    .flex_none()
-                    .min_w(px(64.))
-                    .text_right()
-                    .font_features(tabular_digits())
-            });
+            .map(|start| duration(now.duration_since(start)));
+        let details: Vec<_> = folder.iter().chain(&time).map(String::as_str).collect();
+        let description = details.join(", ");
         let end = Until::ProcessEnds {
             id: process.id,
             name: title.clone(),
         };
         let id = format!("command-{}", process.id.number);
         row(SharedString::from(id), format!("Until {title} ends"))
+            .when(!description.is_empty(), |this| {
+                this.accessibility_description(description)
+            })
             .toggled(is_current)
             .on_click(self.start(end, is_current))
             // The color marks the end that no other app offers.
@@ -229,8 +239,19 @@ impl Panel {
                 cx,
             ))
             .child(row_text(title))
-            .children(folder)
-            .children(time)
+            .children(folder.map(|folder| {
+                button_note(folder, cx)
+                    .flex_none()
+                    .max_w(px(88.))
+                    .truncate()
+            }))
+            .children(time.map(|time| {
+                button_note(time, cx)
+                    .flex_none()
+                    .min_w(px(64.))
+                    .text_right()
+                    .font_features(tabular_digits())
+            }))
             .into_any_element()
     }
 
@@ -328,7 +349,8 @@ impl Panel {
         }
         let programs = explanations
             .into_iter()
-            .map(|explanation| self.program(explanation, cx))
+            .enumerate()
+            .map(|(index, explanation)| self.program(explanation, cx).id(("program", index)))
             .collect::<Vec<_>>();
         Some(section(title).children(programs))
     }
@@ -353,7 +375,7 @@ impl Panel {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .child(div().truncate().child(explanation.owner))
+                    .child(div().truncate().child(text!(explanation.owner)))
                     .child(note(reason, cx).line_clamp(2).text_ellipsis()),
             )
     }
@@ -361,6 +383,7 @@ impl Panel {
     pub(super) fn footer(&self, cx: &App) -> Div {
         let rules = &cx.global::<Settings>().rules;
         let count = rules.iter().filter(|rule| rule.is_enabled).count();
+        let enabled = format!("{count} on");
         div()
             .flex()
             .flex_none()
@@ -372,9 +395,9 @@ impl Panel {
             .border_t_1()
             .border_color(cx.theme().border)
             .child(
-                command("Rules", format!("Rules, {count} on"))
+                command("Rules", format!("Rules, {enabled}"))
                     .on_click(|_, _, cx| preferences::show_tab(Tab::Rules, cx))
-                    .child(note(format!("{count} on"), cx)),
+                    .child(button_note(enabled, cx)),
             )
             .child(div().flex_1())
             .child(
